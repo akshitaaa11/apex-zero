@@ -4,6 +4,15 @@ Every change to a versioned format (`TrackAsset`, `Ghost`, `CarParams`, replay b
 `REPLAY_FORMAT_VERSION`, cache layout/keys) gets an entry here: the version bump, what changed,
 why, and how to migrate existing data (or that it must be regenerated).
 
+## Cache layout v3 (2026-11-28, ADR 0005)
+
+`CACHE_LAYOUT_VERSION = 3`. `SessionMeta.source` is `"openf1"` or `"synthetic"` (FastF1 removed);
+fetch aliases may be recorded under `"synthetic"`. Track configs accept `source: synthetic`.
+Migration: none by hand. v2 sessions read as "not fetched" (`read_meta` returns `None`,
+`list_sessions` skips them) and OpenF1 sessions are re-fetched on the next `apex data fetch`;
+leftover v2 FastF1 exports can be deleted. `APEX_CACHE_DIR/fastf1/` is no longer used;
+`APEX_CACHE_DIR/ergast/` holds official-results responses.
+
 ## Track config and report additions (2026-11-28, ADR 0004): backwards compatible
 
 No version bump: `TrackAsset` arrays and `meta.json` layout are unchanged; old assets still load.

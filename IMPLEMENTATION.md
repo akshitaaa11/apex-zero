@@ -19,6 +19,10 @@ reference line: it carries **no lateral information**. So:
 - line comparisons (`n` at entry/apex/exit, line overlays) are **AI-only** (AI vs AI, or the AI
   against the min-curvature reference line), never AI vs ghost.
 
+**Seasons (decided 2026-11-28, ADR 0005).** Ghosts and telemetry are **2023+ via OpenF1** only.
+No F1TV account or credentials anywhere. Official pre-2023 lap times (Ergast mirror, jolpi.ca)
+may be shown as text only: never as a ghost, a calibration target or an AI comparison.
+
 ---
 
 ## Overview
@@ -50,7 +54,7 @@ Critical path: 0 → 1 → 2 → 4 → 6 → 7 → 8 → 9 → 10. Phases 3 and 
 **Tasks**
 - [x] **P0.1** Initialise the repo: `pyproject.toml` (uv, Python 3.12, `src/` layout, package `apex_zero`), the `.gitignore` (`data/`, `runs/`, `replays/`, `clips/`, `.env`, `viewer/node_modules`, `viewer/dist`), `.env.example`, MIT `LICENSE`.
 - [x] **P0.2** Dependencies:
-  - runtime: `numpy`, `scipy`, `pandas`, `pyarrow`, `pydantic>=2`, `pyyaml`, `typer`, `rich`, `structlog`, `fastf1`, `httpx`, `trimesh`, `pygltflib`, `matplotlib`, `gymnasium`, `torch`, `tensorboard`
+  - runtime: `numpy`, `scipy`, `pandas`, `pyarrow`, `pydantic>=2`, `pyyaml`, `typer`, `rich`, `structlog`, `httpx`, `trimesh`, `pygltflib`, `matplotlib`, `gymnasium`, `torch`, `tensorboard`
   - extras: `gpu` (CUDA torch index), `dev` (`pytest`, `pytest-cov`, `hypothesis`, `ruff`, `mypy`, `pandas-stubs`, `types-PyYAML`), `wandb` (optional)
 - [x] **P0.3** Create the folder structure exactly as in `AGENTS.md` §3, with an `__init__.py` and a module docstring per package.
 - [x] **P0.4** Tooling config: ruff (line length 100, rules `E,F,I,B,UP,N,SIM,NPY`), mypy strict for `src/`, and pytest markers `slow`, `gpu`, `network`.
@@ -72,19 +76,19 @@ Critical path: 0 → 1 → 2 → 4 → 6 → 7 → 8 → 9 → 10. Phases 3 and 
 
 ## Phase 1: Data ingestion
 
-**Goal:** reliable, cached, schema-validated access to positions and telemetry for any session from 2018 on (FastF1) and from 2023 on (OpenF1).
+**Goal:** reliable, cached, schema-validated access to positions and telemetry for any session from 2023 on (OpenF1; ADR 0005). _Originally FastF1 2018+, dropped: it needs a paid F1TV login._
 
 **Dependencies:** Phase 0.
 
 **Tasks**
-- [x] **P1.1** `data/cache.py`: cache layout under `APEX_CACHE_DIR` (FastF1's own cache) and `APEX_PROCESSED_DIR/<year>/<event_slug>/<session>/`. Keys are deterministic. Metadata goes in `session_meta.json`.
-- [x] **P1.2** `data/fastf1_loader.py`:
+- [x] **P1.1** `data/cache.py`: cache layout under `APEX_CACHE_DIR` and `APEX_PROCESSED_DIR/<year>/<event_slug>/<session>/`. Keys are deterministic. Metadata goes in `session_meta.json`.
+- [x] **P1.2** `data/fastf1_loader.py` _(built, then removed 2026-11-28 with FastF1, ADR 0005; `data/openf1_loader.py` fills this role)_:
   - `load_session(year, event, session) -> SessionHandle` (resolves the event via the event schedule, enables the cache)
   - `iter_driver_laps(handle, driver=None, accurate_only=False)`
   - `export_processed(handle)`: per-driver, per-lap Parquet files for position (`SessionTime, X, Y, Z, Status`) and car data (`SessionTime, Speed, RPM, nGear, Throttle, Brake, DRS`), plus a lap table (`LapNumber, LapTime, Sector1-3, Compound, TyreLife, IsAccurate, PitIn/Out`).
 - [x] **P1.3** `data/schemas.py`: column contracts and validators (dtypes, monotonic time, NaN budget ≤ 2% per channel per lap).
 - [x] **P1.4** **Pin units and axes.** Write `tests/network/test_units.py`, which loads one known session and checks that the fastest lap's polyline length, after the unit conversion, is within 2% of the official circuit length. Record the conversion factor in `utils/units.py` as `FASTF1_POS_TO_M`. Do the same for OpenF1 (`OPENF1_POS_TO_M`), and check whether its axes match FastF1's, recording any transform.
-  - _Done on OpenF1 (ADR 0002): units verified at Suzuka (−0.62 %) and Monza (−0.56 %). The FastF1 half and the FastF1-vs-OpenF1 axis check are written but skip without a paid F1TV account; `FASTF1_POS_TO_M = 0.1` is documented, not verified._
+  - _Done on OpenF1 (ADR 0002): units verified at Suzuka (−0.62 %) and Monza (−0.56 %). Confirmed independently against TUMFTM centerlines (scale 1.000). The FastF1 half was dropped with FastF1 (ADR 0005)._
 - [x] **P1.5** `data/openf1_client.py`: an httpx client with base URL `https://api.openf1.org/v1`, endpoints `sessions`, `meetings`, `laps`, `location`, `car_data`, a token-bucket limit (~3 req/s), exponential backoff, and an on-disk cache keyed by URL hash. Map `session_key` to the FastF1 session.
 - [x] **P1.6** CLI: `apex data fetch`, `apex data ls`, `apex data info <year> <event> <session>`.
 - [x] **P1.7** Fixtures: a trimmed real lap (one driver, one lap, about 300 KB) and a synthetic session generator `tests/fixtures/synthetic.py` (ellipse and figure-eight tracks with noise and elevation, multiple "drivers").
@@ -167,7 +171,7 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 
 **Tasks**
 - [ ] **P4.1** `sim/params.py`: `CarParams` (SI units): mass, wheelbase, CG position `lf/lr`, `h_cg`, yaw inertia `Iz`, `track_width`, tyre coefficients (`B, C, E, mu0, load_sensitivity, Fz0`), `ClA`, `CdA`, `aero_balance`, `rho`, `P_max`, `F_brake_max`, `brake_bias`, `delta_max`, `delta_rate_max`, `v_min`. Load from `configs/cars/f1_<era>.yaml`.
-- [ ] **P4.2** `configs/cars/f1_2018.yaml` … `f1_2026.yaml`: plausible public-domain-level estimates with min/max bounds per parameter, and comments on each assumption. (2026 regulations: lighter car, more electric power share, active aero. Model active aero as two `ClA/CdA` modes switched by a straight/corner flag from curvature.)
+- [ ] **P4.2** `configs/cars/f1_2023.yaml` … `f1_2026.yaml` (2023+ only: earlier eras have no telemetry to calibrate against, ADR 0005): plausible public-domain-level estimates with min/max bounds per parameter, and comments on each assumption. (2026 regulations: lighter car, more electric power share, active aero. Model active aero as two `ClA/CdA` modes switched by a straight/corner flag from curvature.)
 - [ ] **P4.3** `sim/tyre.py`: simplified Pacejka lateral, longitudinal force from the demanded force capped by `μ·Fz`, friction-ellipse combined slip, load sensitivity, and low-speed blending.
 - [ ] **P4.4** `sim/aero.py`, `sim/powertrain.py` (power-limited drive, rear-wheel drive, brake split).
 - [ ] **P4.5** `sim/vehicle.py`: state `[s, n, dpsi, vx, vy, r]` (wheel speeds optional, behind a flag), the curvilinear dynamic bicycle model (equations in `SKILLS.md` §5), longitudinal load transfer, grade and vertical-curvature effects on normal load, and banking on the lateral force balance.
@@ -245,7 +249,7 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
   - normalisation constants from config, with running mean/variance handled in the RL layer
 - [ ] **P7.2** Action: `[steer, pedal] ∈ [-1,1]²`, with steering rate limiting in the sim. Action repeat of 5 (20 Hz policy over a 100 Hz sim).
 - [ ] **P7.3** `env/reward.py`: `r = w_p·Δs/Δs_ref + w_off·offtrack + w_sr·|Δsteer|² + w_time·(−dt)`. Δs is unwrapped across the finish line. Rewards are returned as components in `info` for logging.
-- [ ] **P7.4** `env/termination.py`: off-track beyond tolerance, going backwards for more than 2 s, speed < 2 m/s for more than 3 s, physics NaN guard, and a time limit. Lap-completion detection only on a forward `s` wrap after passing ≥ 95% of `L` (anti-exploit).
+- [ ] **P7.4** `env/termination.py`: off-track beyond tolerance (**track limit = measured edge + half a car width**; kerb allowances only from explicit per-corner entries in `configs/tracks/<name>.yaml`, never inferred from the feed's reference line, which is not a car; where the asset's width is clamped because the reference line runs beyond an edge, use the measured edge position instead, see `edges_line_outside_frac`), going backwards for more than 2 s, speed < 2 m/s for more than 3 s, physics NaN guard, and a time limit. Lap-completion detection only on a forward `s` wrap after passing ≥ 95% of `L` (anti-exploit).
 - [ ] **P7.5** `env/racing_env.py`: `RacingEnv(gymnasium.Env)` on the reference sim, for debugging, tests and eval.
 - [ ] **P7.6** `env/vec_env.py`: `TorchVecEnv` on the batched sim, auto-reset, and start-state sampling (random `s`, random `n` within ±30% of the width, speed from 0.5–1.0 × the QSS speed at `s`, small heading noise).
 - [ ] **P7.7** Tests: Gymnasium `check_env` on `RacingEnv`; obs/reward parity between `RacingEnv` and `TorchVecEnv` for identical seeds; lap-completion logic (including a reverse-crossing exploit attempt, which must not count); reward unwrap at `s` wrap.
@@ -341,20 +345,20 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 
 ## Phase 11: Multi-track and cross-era racing
 
-**Goal:** generalise beyond Suzuka and enable 2018-vs-2026 style matchups.
+**Goal:** generalise beyond Suzuka and enable 2023-vs-2026 style matchups (ghosts are 2023+ only, ADR 0005; earlier official times may appear as text).
 
 **Dependencies:** Phase 10. Workflows: *add-new-track*, *cross-era-race*.
 
 **Tasks**
 - [ ] **P11.1** Add at least 3 more tracks with different character: Monaco (tight, low speed), Monza (power), Silverstone (fast sweeps). Run the full pipeline per track.
 - [ ] **P11.2** A reference-build mechanism: ghosts from any season are aligned to a chosen track build, with the layout check (≥ 98% inside bounds, length within 0.5%) and a clear refusal message when it fails.
-- [ ] **P11.3** Era car configs, calibrated per track and era where reference data exists. Store the calibration matrix in `docs/calibration.md`.
+- [ ] **P11.3** Era car configs (2023+), calibrated per track and era where reference data exists. Store the calibration matrix in `docs/calibration.md`.
 - [ ] **P11.4** The optional era-normalisation mode, clearly labelled in the viewer and in clips.
 - [ ] **P11.5** Multi-track training: one policy across tracks (track ID not in the observation, so it relies on lookahead features), compared with per-track policies. Report the generalisation gap.
 - [ ] **P11.6** The viewer shows the year badge per car and has an era filter.
 - [ ] **P11.7** Tests: the layout-change refusal (a synthetic track with a moved chicane), and normalisation math.
 
-**Deliverables:** "2019 HAM vs 2024 VER vs AI at Suzuka", plus 3 other tracks with replays.
+**Deliverables:** "2023 VER vs 2026 pole vs AI at Suzuka", plus 3 other tracks with replays.
 
 **Gate**
 - Every new track passes the Phase 2 real-data checks and the Phase 8 completion gate.
@@ -417,4 +421,4 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 2. **M2 (end of Phase 5):** "Physics-optimal lap vs VER", a QSS speed trace overlaid on real telemetry.
 3. **M3 (end of Phase 8):** the AI completing a clean Suzuka lap, from training-curve GIFs to a first lap.
 4. **M4 (end of Phase 10):** **the hook clip**, "I trained an AI to drive Suzuka, then raced it against Verstappen's real pole lap."
-5. **M5 (end of Phase 11):** the cross-era showdown, 2019 vs 2024 vs AI.
+5. **M5 (end of Phase 11):** the cross-era showdown, 2023 vs 2026 vs AI.

@@ -31,31 +31,23 @@ Conventions and constraints come from `AGENTS.md`. Phases and acceptance criteri
 
 **When:** a task needs data for a session (year, event, session type) that isn't in the cache yet, or the data schema needs checking.
 
-**Prerequisites:** network access, `APEX_CACHE_DIR` set (default `./data/cache`).
+**Prerequisites:** network access, `APEX_CACHE_DIR` set (default `./data/cache`). Seasons 2023+ only (ADR 0005); no account or credentials.
 
-**Expertise:** pandas, FastF1 API, REST APIs, time-series alignment.
+**Expertise:** pandas, REST APIs, time-series alignment.
 
 **Steps**
 1. Check the cache first: `uv run apex data ls --year 2024`.
-2. Fetch:
-   ```bash
-   uv run apex data fetch --year 2024 --event "Japan" --session Q
-   uv run apex data fetch --year 2024 --event "Japan" --session Q --source openf1   # 2023+ only
-   ```
-3. Internally, `data/fastf1_loader.py` should:
-   - call `fastf1.Cache.enable_cache(cache_dir)`
-   - `session = fastf1.get_session(year, event, session_type)`, then `session.load(laps=True, telemetry=True, weather=False, messages=True)`
-   - for each driver, store per-lap position data and car data as Parquet under `processed/<year>/<event>/<session>/<driver>/`
-   - write `session_meta.json` with the FastF1 version, fetch time, event name, circuit key and official lap times.
+2. Fetch: `uv run apex data fetch --year 2024 --event "Japan" --session Q`.
+3. Internally, `data/openf1_loader.py` resolves the session (`meetings`, `sessions`), downloads `laps`, `drivers`, `stints` and each car's whole-session `location` and `car_data` (cached by URL hash, throttled to OpenF1's limits), converts to SI and writes per-lap Parquet plus `session_meta.json` via `data/processed.py`.
 4. Validate with `data/schemas.py`: required columns, monotonic `SessionTime` per lap, no duplicated timestamps, and position units converted to metres (the conversion factor is pinned by a test).
-5. For OpenF1, `openf1_client.py` calls `GET https://api.openf1.org/v1/location?session_key=…&driver_number=…` and the matching `car_data`/`laps`, throttled and cached by URL hash.
+5. Official results for any season (pre-2023 included, text only): `uv run apex data results --year 2019 --circuit suzuka` (`data/results.py`, Ergast mirror).
 
 **Pitfalls**
-- Session names differ by weekend format (sprint weekends). Resolve them with `fastf1.get_event_schedule`, never hard-code.
-- Some laps have missing position data or pit in/out laps. Keep `is_accurate`-style flags and filter downstream, not at ingest.
+- Session names differ by weekend format (sprint weekends). Resolve them through OpenF1's `sessions`, never hard-code.
+- Some laps have missing position data or pit in/out laps. Keep `IsAccurate`-style flags and filter downstream, not at ingest.
 - Don't merge car and position data at ingest. Keep both raw. Merging is a ghost-extraction concern.
 
-**Example:** "Add 2023 Suzuka qualifying" → `apex data fetch --year 2023 --event "Japan" --session Q`, then run `pytest -m network tests/network/test_fastf1_schema.py` once to confirm the schema hasn't drifted.
+**Example:** "Add 2023 Suzuka qualifying" → `apex data fetch --year 2023 --event "Japan" --session Q`, then run `pytest -m network tests/network` once to confirm the schema hasn't drifted.
 
 ---
 
@@ -291,7 +283,7 @@ replays/<name>/
 
 ## 12. cross-era-race
 
-**When:** racing ghosts from different seasons on one track.
+**When:** racing ghosts from different seasons on one track. Ghosts exist for 2023+ only (ADR 0005); an earlier season's official lap time may be shown as text next to the race, never as a ghost.
 
 **Steps**
 1. Use one **reference track build** (usually the most recent season).

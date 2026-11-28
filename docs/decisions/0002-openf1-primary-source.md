@@ -1,6 +1,6 @@
 # ADR 0002: OpenF1 is the primary data source; FastF1 is optional
 
-- **Status:** accepted
+- **Status:** accepted; FastF1 removed entirely by [ADR 0005](0005-openf1-only-2023-plus.md)
 - **Date:** 2026-11-18
 - **Phase:** 1
 

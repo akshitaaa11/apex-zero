@@ -4,12 +4,18 @@ Phase 1 (data ingestion). Code: `src/apex_zero/data/`. Formats: `docs/migrations
 
 ## Sources
 
-OpenF1 is the primary source ([ADR 0002](decisions/0002-openf1-primary-source.md)).
+Telemetry is **OpenF1 only, 2023+** ([ADR 0005](decisions/0005-openf1-only-2023-plus.md)). No
+account or credentials are used anywhere.
 
 | Source | Years | Access | Used for |
 |---|---|---|---|
-| OpenF1 (`https://api.openf1.org/v1`) | 2023+ | free, no key for historical data | `apex data fetch` (default), unit pinning, real-lap fixture |
-| FastF1 (`fastf1` 3.9.2) | 2018+ | **paid F1TV subscription** for live-timing data (see below) | `apex data fetch --source fastf1` |
+| OpenF1 (`https://api.openf1.org/v1`) | 2023+ | free, no key | `apex data fetch`, ghosts, track builds, unit pinning, real-lap fixture |
+| Ergast mirror (`https://api.jolpi.ca/ergast/f1`) | all seasons | free, no key | `apex data results`: official lap times, **text only** |
+| TUMFTM racetrack-database | n/a | free, LGPL-3.0 / ODbL | measured track edges (ADR 0004) |
+
+F1's live-timing archive (read by FastF1) answers HTTP 401 without a paid F1TV login for every
+season, so FastF1 was removed (2026-11-28). Before 2023 only official results exist here: they
+may be shown as text, never used as a ghost, calibration target or AI comparison.
 
 ### Live sessions fetched so far (OpenF1, 2026-11-18)
 
@@ -31,21 +37,6 @@ session's scheduled start; a lap ends at start + official duration, except pit-o
 lap; pit times, deleted-lap flags and `Status` are missing; compound and tyre age come from
 `stints`; brake is on/off (0/100).
 
-### FastF1 needs a paid F1TV account (since 3.9)
-
-FastF1 3.9 sends an F1TV subscription token with every request to `livetiming.formula1.com`. It
-reads the account from `F1_USERNAME` / `F1_PASSWORD` (or prompts in an interactive shell). Without
-it, F1's CDN answers **HTTP 401**. A free F1 account is not enough: FastF1 needs the
-subscription token from the login ("An active F1TV subscription is required"). Without one: the event schedule and driver list still load (they come from
-GitHub and Ergast/jolpi.ca), but laps, telemetry, position data and race-control messages do not.
-`fastf1_loader.load_session` detects the empty session and raises `DataUnavailableError` with
-that explanation instead of exporting empty tables.
-
-Checked on 2026-11-18 from the development container: `apex data fetch --year 2024 --event Japan
---session Q` logs `Failed to authenticate with Formula 1 account ... No F1 account credentials
-available` and exits 1. **No FastF1 session has been fetched from live data yet.** The project
-owner has no F1TV subscription, so OpenF1 became the primary source.
-
 ## Processed tables (SI)
 
 See the docstring of `data/schemas.py` for the column contracts. Conversions at ingest:
@@ -66,18 +57,18 @@ polyline cuts corners and reads short).
 |---|---|---|---|---|---|---|---|
 | OpenF1 | Suzuka 2024 Q | #1 VER 88.197 s | 341 | 5771.2 m | 5807 m | −0.62 % | **pass** |
 | OpenF1 | Monza 2024 Q | #4 NOR 79.327 s | 320 | 5760.6 m | 5793 m | −0.56 % | **pass** |
-| FastF1 | Suzuka 2024 Q | | | | 5807 m | | not run: needs F1 account |
-| FastF1 | Monza 2024 Q | | | | 5793 m | | not run: needs F1 account |
-| FastF1 vs OpenF1 axes | both | | | | | | not run: needs F1 account |
 
-Results (OpenF1 rows) from `uv run pytest -m network tests/network/test_units.py -s` on
-2026-11-18.
+Results from `uv run pytest -m network tests/network/test_units.py -s` on 2026-11-18.
+`OPENF1_POS_TO_M = 0.1` is verified here and, independently, by the similarity fit against
+TUMFTM centerlines (scale 1.000, below).
 
-- `OPENF1_POS_TO_M = 0.1`: **verified** at two circuits.
-- `FASTF1_POS_TO_M = 0.1`: from FastF1's documentation (`X position [1/10 m]`) and consistent
-  with OpenF1 (both relay the same live-timing feed), but **not verified by our test yet**.
-- Axis transform between the two sources: **unknown**. Do not mix them in one track build until
-  `test_openf1_axes_match_fastf1` has passed.
+## Official results (Ergast mirror)
+
+`data/results.py` reads `GET https://api.jolpi.ca/ergast/f1/<season>/circuits/<circuitId>/
+qualifying.json` (``QualifyingResults[*]``: ``Driver.code``, ``Constructor.name``, ``position``,
+``Q1``-``Q3`` as ``m:ss.sss``) and ``results.json`` (``Results[*].FastestLap.Time.time``).
+Unknown season/circuit: HTTP 200 with an empty ``Races`` list. Responses are cached under
+``APEX_CACHE_DIR/ergast/``. Checked 2026-11-28: 2019 Suzuka pole VET 1:27.064.
 
 ## Positions are map-matched (found in Phase 2)
 
@@ -120,9 +111,7 @@ difference: the feed's reference line deviates from the measured centerline by u
 the official lengths to ~0.06 %. The Phase 2 length check against the official length is kept,
 and keeps failing (−0.502 %); it measures the reference line, not the track centre.
 
-Caveat: FastF1 is not available (no F1TV), so this was done with the OpenF1 line. Both relay the
-same live-timing feed; the FastF1-vs-OpenF1 comparison (`tests/network/test_units.py`) remains
-unrun.
+This was done with the OpenF1 line (the only telemetry source, ADR 0005).
 
 ## Track edges: TUMFTM racetrack-database
 
@@ -142,8 +131,8 @@ Checked against live responses on 2026-11-18:
 - `meetings`: `meeting_key, meeting_name, meeting_official_name, country_name, location,
   circuit_short_name, circuit_key, year, date_start, ...`
 - `sessions`: `session_key, session_name, session_type, meeting_key, year, circuit_short_name,
-  country_name, location, date_start, date_end, ...`. `session_name` uses the same names as
-  FastF1 (`Qualifying`, `Practice 1`, `Sprint`, ...), so it maps onto the same cache key.
+  country_name, location, date_start, date_end, ...`. `session_name` is `Qualifying`, `Practice 1`, `Sprint`, ...;
+  `data.cache.normalize_session` maps it to the session code of the cache key.
 - `laps`: `driver_number, lap_number, date_start, lap_duration, duration_sector_1..3,
   is_pit_out_lap, i1_speed, i2_speed, st_speed, segments_sector_*`. `date_start` is approximate
   (up to ~0.2 s off the previous lap's start + duration); `lap_duration` of a pit-out lap counts
@@ -156,7 +145,7 @@ Checked against live responses on 2026-11-18:
 
 ## Data etiquette
 
-Everything is cached: FastF1 under `APEX_CACHE_DIR/fastf1`, OpenF1 responses under
+Everything is cached: official results under `APEX_CACHE_DIR/ergast`, OpenF1 responses under
 `APEX_CACHE_DIR/openf1` keyed by request-URL hash. OpenF1 limits clients to 3 req/s and
 30 req/min (429 "Max 30 requests/minute" observed); the client spaces requests evenly at
 29/min and backs off (honouring `Retry-After`) on 429/5xx. A full session is ~45 requests. Raw data is not redistributed; the only committed real data

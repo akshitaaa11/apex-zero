@@ -25,8 +25,10 @@ location.
   similarity fit; mirrored axes and reversed travel handled), refuses the source if the scale is
   off by more than 0.5 % or the residual exceeds 5 m, then expresses the measured edges relative
   to our line. Each `s` is "matched" where our line lies within the edges plus `max_outside_m`
-  (3 m: F1 cars use kerbs that the asphalt edge excludes); there our line beyond an edge gets
-  that side clamped to 0.1 m and is counted in `edges_line_outside_frac`.
+  (3 m). That is a layout-match tolerance only: our line is the feed's reference line, not a
+  car, so how far it runs beyond an edge says nothing about kerb use. Where it does, that side
+  is clamped to 0.1 m and counted in `edges_line_outside_frac` (which makes the stored limit
+  too loose there; see Consequences).
 - Track configs set `edges: {source: tumftm, track: <Name>}`. Widths: measured edges where
   matched; elsewhere the cars' spread if observable, else `nominal_width_m` (assumed). The asset
   report records `width_source` (`tumftm`, `tumftm+config_nominal`, ...), `width_assumed_frac`,
@@ -37,14 +39,16 @@ location.
 | Track | Matched | Line beyond edge | Scale | Rotation | RMS | Our length / TUM length |
 |---|---|---|---|---|---|---|
 | Suzuka | 100 % | 0.02 % of s | 0.99979 | −0.04° | 1.56 m | 0.9952 |
-| Monza | 100 % | 1.8 % of s (chicanes: kerb use) | 1.00075 | −0.03° | 2.26 m | 0.9950 |
+| Monza | 100 % | 1.8 % of s (chicanes; reference line, not a car) | 1.00075 | −0.03° | 2.26 m | 0.9950 |
 
 No assumed width remains at either track.
 
 ## Consequences
 
-- Track limits rest on satellite-measured asphalt edges. They exclude kerbs, so at Monza's
-  chicanes the real cars' line is up to ~2.3 m beyond the edge; the env's off-track tolerance
-  (Phase 7) has to account for kerb use explicitly rather than by loosening edges.
+- Track limits rest on satellite-measured asphalt edges: limit = measured edge + half a car
+  width, with kerb allowances only from explicit per-corner config (IMPLEMENTATION.md P7.4).
+  The 2.3 m excursion at Monza's chicanes is the feed's reference line, not evidence of kerb
+  use. Where the reference line lies beyond an edge the stored width is clamped, which loosens
+  the limit by up to that distance; Phase 7 must correct this (`docs/todo.md`).
 - The scale measurement settles the unit question (see `docs/data.md`).
 - Any new circuit needs either a TUMFTM entry whose layout matches, or a labelled assumption.

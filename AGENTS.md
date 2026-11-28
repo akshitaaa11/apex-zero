@@ -8,7 +8,7 @@ Read this file before your first change. Then read the section of `IMPLEMENTATIO
 
 ## 1. What the project is
 
-APEX ZERO rebuilds real F1 circuits from car position telemetry (FastF1 2018+, OpenF1 2023+), simulates a racing car with a dynamic bicycle model, trains an RL agent (PPO on a batched GPU simulator) to drive it, and renders the agent racing ghost replays of real drivers' laps in a Three.js viewer. It also produces corner-by-corner comparisons. **The core value is credibility.** A comparison is only worth something if the track, the car calibration and the ghost alignment are all correct and verifiable.
+APEX ZERO rebuilds real F1 circuits from car position telemetry (OpenF1, 2023+; ADR 0005), simulates a racing car with a dynamic bicycle model, trains an RL agent (PPO on a batched GPU simulator) to drive it, and renders the agent racing ghost replays of real drivers' laps in a Three.js viewer. It also produces corner-by-corner comparisons. **The core value is credibility.** A comparison is only worth something if the track, the car calibration and the ghost alignment are all correct and verifiable.
 
 ## 2. Architecture
 
@@ -39,7 +39,7 @@ data  ──▶ track ──▶ ghosts ─────────────�
 | L7 | `apex_zero.cli` | everything |
 
 - `sim/` must not import `torch` except in `sim/batched/`. The reference sim is pure NumPy.
-- `fastf1` and `httpx` may only be imported inside `data/`. Nothing else touches the network.
+- `httpx` (and any other network library) may only be imported inside `data/`. Nothing else touches the network.
 - The viewer consumes **only** the replay bundle format (`export/replay_format.py`, mirrored in `viewer/src/replay/schema.ts`). It never reads raw data.
 
 `tests/unit/test_layering.py` enforces these import rules. Do not weaken it.
@@ -56,7 +56,9 @@ apex-zero/
 │   ├── config/                   # Pydantic models: TrackConfig, CarParams, TrainConfig...
 │   ├── utils/                    # units.py, geometry.py, logging.py, seeding.py, io.py
 │   ├── data/
-│   │   ├── fastf1_loader.py      # session load, lap selection, telemetry merge
+│   │   ├── openf1_loader.py      # session load and export to the processed cache
+│   │   ├── results.py            # official results (Ergast mirror), text only
+│   │   ├── tumftm.py             # measured track edges
 │   │   ├── openf1_client.py      # thin httpx client with retries + on-disk cache
 │   │   ├── cache.py              # cache layout + keys
 │   │   └── schemas.py            # canonical DataFrame column contracts (pandera-style checks)
@@ -101,7 +103,7 @@ apex-zero/
 │   │   └── evaluate.py           # deterministic hot laps
 │   ├── analysis/
 │   │   ├── corners.py            # corner detection from curvature
-│   │   ├── metrics.py            # brake point, apex speed, exit speed, line offset
+│   │   ├── metrics.py            # brake point, apex/exit speed; line offset AI-only (ghosts have no line)
 │   │   ├── delta.py              # time delta vs distance
 │   │   └── report.py             # markdown/HTML/JSON reports + matplotlib figures
 │   ├── export/
@@ -158,7 +160,7 @@ pnpm --dir viewer test
 ```bash
 uv run pytest -m slow                 # integration: full track build on fixture, QSS lap
 uv run pytest -m gpu                  # batched sim parity, training smoke (requires CUDA)
-uv run pytest -m network              # live FastF1/OpenF1 (never in CI)
+uv run pytest -m network              # live OpenF1/Ergast/TUMFTM (never in CI)
 uv run pytest --cov=apex_zero --cov-report=term-missing
 ```
 
@@ -254,10 +256,10 @@ pnpm --dir viewer dev
 - Don't change `REPLAY_FORMAT_VERSION`, the cache layout, or the `TrackAsset` schema without a migration note in `docs/migrations.md`.
 - Don't add an `if track == "suzuka"` special case. Track-specific data lives in `configs/tracks/`.
 - Don't disable, skip or loosen tests to get green. If a tolerance is wrong, argue it in the PR.
-- Don't import `torch` in the reference sim, or `fastf1` outside `data/`.
+- Don't import `torch` in the reference sim, or network libraries outside `data/`.
 - Don't commit generated data, checkpoints or large binaries.
 - Don't call a task done while any quality-gate command fails.
-- Don't invent API fields for FastF1 or OpenF1. Check the installed library or the docs, and pin what you rely on in `data/schemas.py`.
+- Don't invent API fields for OpenF1 or the Ergast mirror. Check the installed library or the docs, and pin what you rely on in `data/schemas.py`.
 
 ## 9. Definition of done
 

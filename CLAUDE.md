@@ -44,11 +44,7 @@ Use targeted runs while iterating (`uv run pytest tests/unit/track -q`). Run the
 
 ### 3.3 Verify, don't assume
 
-- **External APIs:** before using any FastF1 or OpenF1 field, check it against the installed version:
-  ```bash
-  uv run python -c "import fastf1, inspect; print(fastf1.__version__)"
-  uv run python -c "from fastf1.core import Telemetry; help(Telemetry)" | head -80
-  ```
+- **External APIs:** before using any OpenF1 or Ergast-mirror field, check it against a live response (`docs/data.md` lists the fields already verified). Telemetry is 2023+ via OpenF1 only; no credentials anywhere (ADR 0005).
   For OpenF1, check `src/apex_zero/data/schemas.py` first. If a field isn't there, fetch one sample with `-m network` tests and record its schema.
 - **Units and axes:** never assume telemetry units (for example, the scale of position X/Y/Z). The Phase 1 tests pin them. Read those tests.
 - **Physics:** when you add a formula, add the analytic test from `AGENTS.md` §6.2 in the same change.

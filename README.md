@@ -2,11 +2,11 @@
 
 An RL agent that learns to drive real F1 circuits, then races ghosts of real drivers' laps.
 
-The tracks are rebuilt from car position data (x, y, z, so elevation comes along for free). The car is a physics sim. The agent is trained with PPO on a batched GPU version of that sim. Ghosts are replays of actual laps from FastF1/OpenF1 telemetry, so you can watch the agent go round Suzuka next to Verstappen's pole lap and see, corner by corner, where it brakes later, carries more speed or gains time.
+The tracks are rebuilt from car position data (x, y, z, so elevation comes along for free). The car is a physics sim. The agent is trained with PPO on a batched GPU version of that sim. Ghosts are replays of actual laps from OpenF1 telemetry (2023 onwards), so you can watch the agent go round Suzuka next to Verstappen's pole lap and see, corner by corner, where it brakes later, carries more speed or gains time.
 
 The real laps' position data is snapped to one reference line by F1's timing system, so it says nothing about a driver's line. Ghost comparisons are therefore braking, speed and time only; line comparisons are between AI laps (or against a minimum-curvature reference line).
 
-You can also put drivers from different seasons on the same track, e.g. Hamilton's 2019 Suzuka lap against Verstappen's 2024 one.
+You can also put drivers from different seasons on the same track, e.g. a 2023 Suzuka lap against a 2026 one. Ghosts need telemetry, which is available (free, via OpenF1) from 2023 on; for earlier seasons only official lap times exist, and those are shown as text, never as ghosts.
 
 **Status:** early. See [IMPLEMENTATION.md](IMPLEMENTATION.md) for what's done and what's next. Commands below describe the intended CLI; not all of them exist yet.
 
@@ -34,7 +34,7 @@ telemetry -> track rebuild -> ghosts
 
 ## Stack
 
-Python 3.12 managed with uv. FastF1 and the OpenF1 API for data; NumPy/SciPy/pandas for track work; PyTorch for the batched sim and PPO; Typer for the CLI; trimesh + pygltflib for the track mesh. The viewer is TypeScript + Vite + Three.js.
+Python 3.12 managed with uv. The OpenF1 API for telemetry (2023+) and the Ergast mirror at jolpi.ca for official results; NumPy/SciPy/pandas for track work; PyTorch for the batched sim and PPO; Typer for the CLI; trimesh + pygltflib for the track mesh. The viewer is TypeScript + Vite + Three.js.
 
 ## Requirements
 
@@ -43,7 +43,7 @@ Python 3.12 managed with uv. FastF1 and the OpenF1 API for data; NumPy/SciPy/pan
 - Node 20+ and pnpm, for the viewer
 - An NVIDIA GPU with 8 GB+ for real training. CPU is fine for everything else and for smoke runs.
 - A few GB of disk per season of cached data
-- Data: OpenF1 (2023+) is the default source and needs no account. FastF1 (2018+) is optional and needs a paid F1TV subscription (`F1_USERNAME`/`F1_PASSWORD`, FastF1 3.9+). See [docs/data.md](docs/data.md).
+- Data: OpenF1 (2023+) for telemetry and the Ergast mirror (jolpi.ca) for official results. Neither needs an account or credentials. See [docs/data.md](docs/data.md).
 
 ## Install
 
@@ -123,11 +123,14 @@ uv run apex train --config configs/training/smoke.yaml --smoke
 ### Mixing seasons
 
 ```bash
-uv run apex ghost extract --year 2019 --event Japan --session Q --driver HAM --lap fastest --track suzuka
-uv run apex export replay --track suzuka --ghosts 2019:HAM,2024:VER --agent runs/suzuka_ppo/latest
+uv run apex ghost extract --year 2023 --event Japan --session Q --driver VER --lap fastest --track suzuka
+uv run apex export replay --track suzuka --ghosts 2023:VER,2026:VER --agent runs/suzuka_ppo/latest
+
+# seasons before 2023: official times only, as text (no telemetry, so no ghost)
+uv run apex data results --year 2019 --circuit suzuka
 ```
 
-Older ghosts are projected onto the reference track build. If the layout changed between seasons (a new chicane, say), the projection check fails and nothing is exported.
+Ghosts from other seasons are projected onto the reference track build. If the layout changed between seasons (a new chicane, say), the projection check fails and nothing is exported.
 
 ### Viewer keys
 
@@ -162,7 +165,7 @@ Schemas live in `src/apex_zero/config/`.
 ```
 configs/          tracks, cars, training configs
 src/apex_zero/
-  data/           FastF1 + OpenF1 loading and caching
+  data/           OpenF1 telemetry, official results, track edges; caching
   track/          reconstruction, Frenet frame, mesh export
   ghosts/         lap extraction and alignment
   sim/            vehicle model (numpy reference, batched torch)
@@ -179,7 +182,7 @@ tests/
 
 ## About the data
 
-FastF1 covers 2018 onwards: lap timing, car data (speed, RPM, gear, throttle, brake, DRS) and position. OpenF1 adds a REST API with 3D location from 2023. Both are free.
+Telemetry comes from OpenF1 (free, no account), which covers 2023 onwards: lap timing, car data (speed, RPM, gear, throttle, brake, DRS) and 3D position. F1's own live-timing archive (which FastF1 reads) now requires a paid F1TV login, so this project does not use it. For earlier seasons only official results are available (Ergast mirror at jolpi.ca), shown as text.
 
 The data has some limits:
 
@@ -207,11 +210,11 @@ Commit messages follow Conventional Commits with the package as scope, e.g. `fea
 
 ## Disclaimer
 
-Unofficial, non-commercial project. Not affiliated with Formula 1, the FIA or any team or driver. F1 and FORMULA 1 are trademarks of Formula One Licensing B.V. Data comes via FastF1, OpenF1 and the TUMFTM racetrack-database and stays subject to their terms. The repo doesn't include logos, liveries or driver images, and the viewer uses a generic car model.
+Unofficial, non-commercial project. Not affiliated with Formula 1, the FIA or any team or driver. F1 and FORMULA 1 are trademarks of Formula One Licensing B.V. Data comes via OpenF1, the Ergast mirror at jolpi.ca and the TUMFTM racetrack-database and stays subject to their terms. The repo doesn't include logos, liveries or driver images, and the viewer uses a generic car model.
 
 ## Credits
 
-[FastF1](https://github.com/theOehrly/Fast-F1), [OpenF1](https://openf1.org), and [CleanRL](https://github.com/vwxyzjn/cleanrl), whose PPO implementation this one is modelled on.
+[OpenF1](https://openf1.org), the [Ergast API mirror](https://api.jolpi.ca) by jolpica, [FastF1](https://github.com/theOehrly/Fast-F1) (used during development to understand the feed), and [CleanRL](https://github.com/vwxyzjn/cleanrl), whose PPO implementation this one is modelled on.
 
 Track edges: the [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0); its centerlines are derived from © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), its widths from satellite imagery. The data is downloaded at build time, not redistributed here.
 

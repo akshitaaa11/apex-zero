@@ -15,12 +15,18 @@ frame. This module:
    line: if our line sits at lateral offset ``n`` from the external centerline,
    ``w_left = w_left_ext - n`` and ``w_right = w_right_ext + n``.
 4. Marks each ``s`` **matched** where our line lies within the external edges plus
-   ``max_outside_m`` (kerb use: F1 cars run over kerbs the satellite edge excludes). Elsewhere
+   ``max_outside_m``. This is a **layout-match tolerance only**: our line is the feed's
+   reference line, not a car, and it can run a few metres from the measured centreline and
+   beyond an edge (Monza chicanes: up to ~2.3 m). It is never a track-limit or kerb allowance;
+   track limits come from the measured edges (IMPLEMENTATION.md P7.4). Elsewhere
    the layout differs (or the registration failed locally) and the caller falls back.
 
-Where our line lies outside an edge but within the allowance, that side's width is clamped to
-``min_width_m`` and counted in ``outside_frac``: the measured asphalt edge is inside where the
-cars drove. The edges are horizontal (the external data is 2D).
+Where our line lies beyond an edge (within the tolerance), that side's width would be negative;
+``TrackAsset`` widths must be positive, so it is clamped to ``min_width_m`` and counted in
+``outside_frac``. **Known limitation:** the clamped boundary sits up to the excursion distance
+*outside* the measured edge there, i.e. the stored limit is too loose on those stretches
+(Monza: 1.8 % of the lap). Phase 7 must not use it as is (``docs/todo.md``). The edges are
+horizontal (the external data is 2D).
 """
 
 from __future__ import annotations
