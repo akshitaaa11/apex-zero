@@ -62,7 +62,6 @@ app = typer.Typer(
 # --------------------------------------------------------------------------------------------
 
 _GROUPS: dict[str, str] = {
-    "ghost": "Extract and validate driver ghosts. [Phase 3]",
     "car": "Car parameters and calibration. [Phase 5]",
     "qss": "Quasi-steady-state lap-time solver. [Phase 5]",
     "export": "Export replay bundles for the viewer. [Phase 10]",
@@ -362,6 +361,143 @@ def cache_key(relpath: str) -> SessionKey:
     from apex_zero.data.cache import SessionKey
 
     return SessionKey.from_relpath(relpath)
+
+
+ghost_app = typer.Typer(help="Extract, list and plot driver ghosts (2023+).", no_args_is_help=True)
+app.add_typer(ghost_app, name="ghost")
+
+
+def _driver_teams(year: int, event: str, session: str) -> dict[str, str]:
+    """Driver code -> team name from OpenF1 (cached); empty if unavailable."""
+    from apex_zero.data.cache import openf1_cache_dir
+    from apex_zero.data.openf1_client import OpenF1Client
+    from apex_zero.errors import DataUnavailableError
+
+    try:
+        with OpenF1Client(openf1_cache_dir(resolve_paths())) as client:
+            sess = client.find_session(year, event, session)
+            return {
+                str(d["name_acronym"]): str(d.get("team_name") or "")
+                for d in client.drivers(sess.session_key)
+                if d.get("name_acronym")
+            }
+    except DataUnavailableError:
+        return {}
+
+
+@ghost_app.command("extract")
+def ghost_extract(
+    year: int = typer.Option(..., help="Season (2023+)."),
+    event: str = typer.Option(..., help="Event name, location or country, e.g. Japan."),
+    session: str = typer.Option(..., help="Session code or name, e.g. Q."),
+    track: str = typer.Option(..., help="Built track name, e.g. suzuka."),
+    driver: str | None = typer.Option(None, help="Driver code(s), comma-separated."),
+    top: int | None = typer.Option(None, help="Instead: the N fastest drivers."),
+    lap: str = typer.Option("fastest", help="'fastest' or a lap number."),
+    lap_time: str | None = typer.Option(None, help="Pick the lap nearest this time (m:ss.sss)."),
+) -> None:
+    """Align laps to a track, validate them and save the ghosts (refused ones are not saved)."""
+    import pandas as pd
+
+    from apex_zero.data import cache
+    from apex_zero.data.openf1_loader import fetch_openf1_session
+    from apex_zero.data.results import parse_lap_time
+    from apex_zero.errors import DataUnavailableError, GhostAlignmentError, TrackReconstructionError
+    from apex_zero.ghosts.extract import extract_ghost, top_drivers
+    from apex_zero.ghosts.ghost import ghost_dir
+    from apex_zero.track.asset import TrackAsset
+    from apex_zero.track.reconstruct import track_dir
+
+    if (driver is None) == (top is None):
+        err_console.print("[red]give exactly one of --driver or --top")
+        raise typer.Exit(code=1)
+    paths = resolve_paths()
+    try:
+        meta = fetch_openf1_session(year, event, session).meta
+        asset = TrackAsset.load(track_dir(paths, track))
+    except (DataUnavailableError, TrackReconstructionError) as exc:
+        err_console.print(f"[red]{exc}")
+        raise typer.Exit(code=1) from exc
+    laps = pd.read_parquet(cache.laps_path(paths, meta.key))
+    drivers = (
+        top_drivers(laps, top) if top is not None else [d.strip() for d in str(driver).split(",")]
+    )
+    teams = _driver_teams(year, event, session)
+    lap_choice: int | str = int(lap) if lap.isdigit() else lap
+    if lap_choice != "fastest" and not isinstance(lap_choice, int):
+        err_console.print("[red]--lap must be 'fastest' or a lap number")
+        raise typer.Exit(code=1)
+    target = parse_lap_time(lap_time) if lap_time else None
+    table = Table(title=f"ghosts {meta.year} {meta.event_name} {meta.session} on {track}")
+    for col in ("ghost", "official", "ghost lap", "error", "inside", "ds/dt vs speed", "result"):
+        table.add_column(col)
+    failed = 0
+    for d in drivers:
+        try:
+            g = extract_ghost(paths, meta.key, asset, d, lap_choice, target, teams.get(d))  # type: ignore[arg-type]
+        except GhostAlignmentError as exc:
+            failed += 1
+            table.add_row(d, "", "", "", "", "", f"[red]refused: {exc}")
+            continue
+        g.save(ghost_dir(paths.processed_dir, track))
+        m = g.meta
+        table.add_row(
+            m.id,
+            f"{m.official_lap_time_s:.3f}",
+            f"{m.lap_time_s:.3f}",
+            f"{m.lap_time_error_s:+.3f} s",
+            f"{100 * m.inside_frac:.1f} %",
+            f"{100 * m.speed_rel_rms:.1f} %",
+            "[green]saved",
+        )
+    console.print(table)
+    if failed:
+        err_console.print(f"[red]{failed} ghost(s) failed validation and were not saved")
+        raise typer.Exit(code=1)
+
+
+@ghost_app.command("ls")
+def ghost_ls(track: str | None = typer.Option(None, help="Only this track.")) -> None:
+    """List saved ghosts (offline)."""
+    from apex_zero.ghosts.ghost import list_ghosts
+
+    metas = list_ghosts(resolve_paths().processed_dir, track)
+    if not metas:
+        console.print("no ghosts")
+        return
+    table = Table(title="ghosts")
+    for col in ("track", "ghost", "team", "lap time", "official", "error", "source"):
+        table.add_column(col)
+    for m in metas:
+        table.add_row(
+            m.track,
+            m.id,
+            m.team or "-",
+            f"{m.lap_time_s:.3f}",
+            f"{m.official_lap_time_s:.3f}",
+            f"{m.lap_time_error_s:+.3f}",
+            f"{m.source} {m.source_version}",
+        )
+    console.print(table)
+
+
+@ghost_app.command("plot")
+def ghost_plot(
+    ghost: str = typer.Argument(..., help="Ghost id, e.g. 2024_Q_VER_11."),
+    track: str = typer.Option(..., help="Track name."),
+    out: Path = typer.Option(Path("docs/media/ghosts"), help="Directory for the plot."),
+) -> None:
+    """Plot speed, throttle and brake against distance."""
+    from apex_zero.errors import GhostAlignmentError
+    from apex_zero.ghosts.ghost import Ghost, ghost_dir
+    from apex_zero.ghosts.plots import plot_ghost
+
+    try:
+        g = Ghost.load(ghost_dir(resolve_paths().processed_dir, track), ghost)
+    except GhostAlignmentError as exc:
+        err_console.print(f"[red]{exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(f"wrote {plot_ghost(g, out)}")
 
 
 @data_app.command("ls")

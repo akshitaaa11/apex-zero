@@ -21,14 +21,14 @@ def _wide_console(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli.err_console, "width", 200)
 
 
-GROUPS = ["ghost", "car", "qss", "export"]
+GROUPS = ["car", "qss", "export"]
 STUBS = ["train", "eval", "compare", "clip"]
 
 
 def test_help_lists_every_command() -> None:
     result = runner.invoke(cli.app, ["--help"])
     assert result.exit_code == 0
-    for name in [*GROUPS, *STUBS, "data", "track", "doctor"]:
+    for name in [*GROUPS, *STUBS, "data", "track", "ghost", "doctor"]:
         assert name in result.output
 
 
@@ -392,3 +392,78 @@ def test_data_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ).exit_code
         == 1
     )
+
+
+# --- apex ghost ---------------------------------------------------------------------------------
+
+
+def test_ghost_extract_ls_plot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import numpy as np
+
+    from apex_zero.config.paths import resolve_paths
+    from apex_zero.data import openf1_loader
+    from apex_zero.data.processed import FetchResult
+    from apex_zero.track.reconstruct import reconstruct, track_dir
+    from apex_zero.track.synthetic import (
+        DEFAULT_DRIVERS,
+        ellipse_track,
+        lap_points,
+        make_session,
+        synthetic_config,
+    )
+
+    monkeypatch.setenv("APEX_PROCESSED_DIR", str(tmp_path / "processed"))
+    monkeypatch.setenv("APEX_CACHE_DIR", str(tmp_path / "cache"))
+    paths = resolve_paths()
+    # narrow lateral offsets: this test is about the CLI, not the inside-bounds check
+    sess = make_session(
+        ellipse_track(),
+        np.random.default_rng(1),
+        drivers=DEFAULT_DRIVERS[:12],
+        n_laps=3,
+        lateral_frac=(0.2, 0.4),
+    )
+    meta = sess.write(paths)
+    asset = reconstruct(
+        synthetic_config(sess.track, refine_iterations=1), lap_points(sess), [str(meta.key)]
+    )
+    asset.save(track_dir(paths, "ell"))
+    monkeypatch.setattr(
+        openf1_loader,
+        "fetch_openf1_session",
+        lambda *a, **k: FetchResult(meta=meta, from_cache=True, rejected=[]),
+    )
+    monkeypatch.setattr(cli, "_driver_teams", lambda *a: {"D01": "Test Team"})
+    base = [
+        "ghost",
+        "extract",
+        "--year",
+        "2024",
+        "--event",
+        "x",
+        "--session",
+        "Q",
+        "--track",
+        "ell",
+    ]
+    out = runner.invoke(cli.app, [*base, "--top", "2"])
+    assert out.exit_code == 0, out.output
+    assert out.output.count("saved") == 2
+    one = runner.invoke(cli.app, [*base, "--driver", "D01", "--lap", "3"])
+    assert one.exit_code == 0 and "2024_Q_D01_3" in one.output
+    listing = runner.invoke(cli.app, ["ghost", "ls", "--track", "ell"])
+    assert "2024_Q_D01_3" in listing.output and "Test Team" in listing.output
+    plot = runner.invoke(
+        cli.app,
+        ["ghost", "plot", "2024_Q_D01_3", "--track", "ell", "--out", str(tmp_path / "plots")],
+    )
+    assert plot.exit_code == 0 and (tmp_path / "plots/2024_Q_D01_3.png").is_file()
+    # failures and bad input
+    bad = runner.invoke(cli.app, [*base, "--driver", "XYZ"])
+    assert bad.exit_code == 1 and "refused" in bad.output
+    assert runner.invoke(cli.app, base).exit_code == 1  # neither --driver nor --top
+    assert runner.invoke(cli.app, [*base, "--driver", "D01", "--lap", "best"]).exit_code == 1
+    near = runner.invoke(cli.app, [*base, "--driver", "D02", "--lap-time", "0:40.0"])
+    assert near.exit_code == 0, near.output
+    assert runner.invoke(cli.app, ["ghost", "plot", "nope", "--track", "ell"]).exit_code == 1
+    assert "no ghosts" in runner.invoke(cli.app, ["ghost", "ls", "--track", "zz"]).output
