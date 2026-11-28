@@ -109,7 +109,7 @@ uv run apex train --config configs/training/smoke.yaml --smoke
 | `apex doctor` | Environment checks |
 | `apex data fetch / ls` | Download and cache a session, list cached sessions |
 | `apex track build / inspect` | Rebuild a track; plot centerline, width, elevation, curvature |
-| `apex ghost extract / ls` | Turn a driver's lap into a ghost |
+| `apex ghost extract / ls / plot` | Turn a driver's lap into a validated ghost; list; plot speed, throttle, brake vs s |
 | `apex car calibrate` | Fit car parameters to a target lap |
 | `apex qss solve` | Run the lap-time solver on its own |
 | `apex train` | Train from a YAML config (`--resume`, `--smoke`) |

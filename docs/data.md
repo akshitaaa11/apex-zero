@@ -113,6 +113,17 @@ and keeps failing (−0.502 %); it measures the reference line, not the track ce
 
 This was done with the OpenF1 line (the only telemetry source, ADR 0005).
 
+## OpenF1 timestamp jitter (found in Phase 3)
+
+`location` samples (~4 Hz) carry timestamp jitter of about 0.07-0.08 s RMS against the true
+sampling instants (estimated during Phase 3 on the 2024 Suzuka Q laps). Interpolating `s(t)` through the fixes alone therefore gives a
+`ds/dt` that disagrees with `Speed` by ~27 % RMS, and lap times scatter by ~0.06 s RMS against the
+official times over the top 20. `ghosts/align.py` fuses instead: integrated `Speed` carries the
+short-term shape, and a smoothing-spline correction (3 s scale) of the position residuals carries
+the absolute progress. Over the top 20 this gives 0.026 s RMS lap-time error and ~1 % `ds/dt` RMS;
+the result is flat for correction scales of 2-3 s. Each lap file holds only one sample beyond the
+line, so extraction adds ±5 s from the neighbouring laps' files.
+
 ## Track edges: TUMFTM racetrack-database
 
 Measured edges come from https://github.com/TUMFTM/racetrack-database (LGPL-3.0), pinned to

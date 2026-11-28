@@ -115,12 +115,13 @@ Conventions and constraints come from `AGENTS.md`. Phases and acceptance criteri
 2. Merge position and car data on `SessionTime` with linear interpolation for continuous channels, and nearest-neighbour for `nGear`, `Brake`, `DRS`.
 3. Project positions onto the track Frenet frame (windowed, see skill 2) → `s(t)`. Positions are map-matched, so `n(t)` is ~0 and says nothing about the driver's line: keep it only as a projection diagnostic. A ghost has progress, speed, throttle, brake, gear and DRS, not a line.
 4. Make `s(t)` monotonic. Fix small reversals by isotonic regression on `s`.
-5. Resample to 50 Hz in time with a monotone cubic (PCHIP) for `s`, and linear for the rest.
+5. Resample to 50 Hz. Don't interpolate `s` through the ~4 Hz fixes alone: OpenF1 timestamps jitter by ~0.07 s, which wrecks `ds/dt`. Fuse instead (`ghosts/align.py`): `s(t)` = integrated telemetry `Speed` + a smoothing-spline correction (3 s scale) fitted to the projected fixes. Load ±5 s of the neighbouring laps' samples so both line crossings sit inside the data. Car channels: linear for continuous, nearest for discrete.
 6. Validate:
    - `t_end − t_start` equals the official lap time within 0.05 s
    - ≥ 99% of samples are inside the boundaries
    - speed derived from `ds/dt` agrees with telemetry `Speed` within 5% RMS
-7. Save `ghosts/<track>/<year>_<session>_<DRIVER>_<lap>.npz` with metadata (driver, team, year, lap time, source versions).
+7. Save `ghosts/<track>/<year>_<session>_<DRIVER>_<lap>.npz` with metadata (driver, team, year, lap time, source versions). A failed check refuses the ghost (nothing written); never loosen a tolerance to get one through.
+8. CLI: `uv run apex ghost extract --year 2024 --event Japan --session Q --track suzuka --top 5`, then `apex ghost ls` and `apex ghost plot <id> --track suzuka`.
 
 **Pitfalls**
 - Brake is boolean. Compute `brake_point` from `dv/ds < −threshold` and use the flag only for confirmation.

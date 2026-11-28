@@ -37,6 +37,16 @@ asset_sha256`). `report` holds the build's validation results, including `width_
 `bank_source` (ADR 0003). `track.glb` (glTF 2.0, y-up) sits next to them. `TrackAsset.load`
 refuses another version or a checksum mismatch.
 
+## Ghost v1 (Phase 3, new format)
+
+`ghosts.ghost.GHOST_VERSION = 1`. New; nothing to migrate.
+
+- `APEX_PROCESSED_DIR/ghosts/<track>/<year>_<session>_<DRIVER>_<lap>.npz`: `t, s, x, y, z, speed,
+  throttle` (float64), `brake` (bool), `gear, drs` (int16), all `(K,)` at 50 Hz, SI. No `n`
+  (ADR 0003); `x, y, z` are the reference line's at `s`.
+- `<id>.json`: `GhostMeta` (provenance, input file sha256s, track build hash, validation numbers,
+  the `.npz` sha256). `Ghost.load` refuses another version or a modified `.npz`.
+
 ## Cache layout v2 (Phase 1, OpenF1 as primary source, ADR 0002)
 
 `CACHE_LAYOUT_VERSION = 2`. Migration: none needed by hand. A v1 session no longer counts as
