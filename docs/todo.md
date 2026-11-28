@@ -14,10 +14,10 @@ Out-of-scope issues spotted while working on a task. Each entry: what, where, an
 - (Phase 1, open) Add a trimmed FastF1 lap fixture once FastF1 data is accessible.
 - (Phase 1) pandas 2.3.3 + NumPy 2.5 warn on `pd.Timedelta(seconds=...)`; tests use
   `pd.Timedelta(x, unit="s")`. FastF1 itself may emit this warning on real data.
-- (Phase 2, open) Replace Suzuka's assumed 12 m width (ADR 0003) with a measured width (survey
-  data, aerial imagery, or a source with real lateral position information).
-- (Phase 2, open) Explain the systematic ~0.5 % shortfall of the reconstructed length against
-  the official length (Suzuka −0.502 %, Monza −0.544 %; `docs/data.md`). The Phase 2 Suzuka
-  length check (±0.5 %) fails by 0.002 percentage points.
-- (Phase 2) `apex track build --fixture synthetic_*` (mentioned in CLAUDE.md) is not
-  implemented: the synthetic generator lives in `tests/fixtures/`, which `src/` must not import.
+- (Phase 2, done 2026-11-28) Suzuka and Monza widths now come from TUMFTM measured edges
+  (ADR 0004); no assumed width remains there.
+- (Phase 2, resolved 2026-11-28) The ~0.5 % length shortfall is the reference line's shorter
+  path, not a unit error (registration scale 1.000; `docs/data.md`). The Suzuka length check
+  against the official length stays failing by decision.
+- (Phase 7, open) TUMFTM edges exclude kerbs: at Monza's chicanes the real line is up to
+  ~2.3 m beyond the edge. The off-track tolerance must model kerb use explicitly.

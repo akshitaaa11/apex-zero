@@ -2,7 +2,9 @@
 
 An RL agent that learns to drive real F1 circuits, then races ghosts of real drivers' laps.
 
-The tracks are rebuilt from car position data (x, y, z, so elevation comes along for free). The car is a physics sim. The agent is trained with PPO on a batched GPU version of that sim. Ghosts are replays of actual laps from FastF1/OpenF1 telemetry, so you can watch the agent go round Suzuka next to Verstappen's pole lap and see, corner by corner, where it brakes later, carries more speed or takes a different line.
+The tracks are rebuilt from car position data (x, y, z, so elevation comes along for free). The car is a physics sim. The agent is trained with PPO on a batched GPU version of that sim. Ghosts are replays of actual laps from FastF1/OpenF1 telemetry, so you can watch the agent go round Suzuka next to Verstappen's pole lap and see, corner by corner, where it brakes later, carries more speed or gains time.
+
+The real laps' position data is snapped to one reference line by F1's timing system, so it says nothing about a driver's line. Ghost comparisons are therefore braking, speed and time only; line comparisons are between AI laps (or against a minimum-curvature reference line).
 
 You can also put drivers from different seasons on the same track, e.g. Hamilton's 2019 Suzuka lap against Verstappen's 2024 one.
 
@@ -24,9 +26,9 @@ telemetry -> track rebuild -> ghosts
 ```
 
 1. Pull positions and telemetry for a session and cache them.
-2. Fuse every car's position samples into a smooth centerline, parameterised by distance along the track. Width comes from how far cars spread across the track; elevation comes from z.
-3. Turn a driver's lap into a ghost aligned to that centerline.
-4. Calibrate the car. A quasi-steady-state lap-time solver tunes grip, downforce and power until the best possible lap lands within about 1.5% of the real pole time. Without this step "the AI was faster" doesn't mean anything.
+2. Fuse every car's position samples into a smooth centerline, parameterised by distance along the track; elevation comes from z. Track edges come from the measured [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) registered onto that centerline; where no measured edge matches, an assumed width is used and labelled as such.
+3. Turn a driver's lap into a ghost aligned to that centerline: progress, speed, throttle, brake and gear over time (no line: see above).
+4. Calibrate the car. A quasi-steady-state lap-time solver, driving a minimum-curvature line within the track edges, tunes grip, downforce and power until the best possible lap lands within about 1.5% of the real pole time and matches the real speed trace. Without this step "the AI was faster" doesn't mean anything.
 5. Train the agent on thousands of cars in parallel. Reward is progress along the track; leaving the track ends the episode.
 6. Detect corners, compute per-corner deltas, export a replay bundle and open it in the viewer.
 
@@ -71,6 +73,9 @@ To use another circuit, change `--event` (and `--name`/`--track`) in the same co
 # data + track
 uv run apex data fetch --year 2024 --event Japan --session Q
 uv run apex track build --year 2024 --event Japan --session Q --name suzuka
+
+# offline smoke test: rebuild a synthetic track, no data needed
+uv run apex track build --fixture synthetic_figure8 --name f8
 
 # inspect the track (plots in docs/media/tracks/)
 uv run apex track inspect suzuka --debug
@@ -126,7 +131,7 @@ Older ghosts are projected onto the reference track build. If the layout changed
 
 ### Viewer keys
 
-Space play/pause, arrow keys scrub (Shift for fine steps), 1/2/3 chase/TV/top-down camera, C cycle car, [ and ] previous/next corner, L toggle racing lines, R record a clip. Add `?debug=1` to the URL for an fps overlay.
+Space play/pause, arrow keys scrub (Shift for fine steps), 1/2/3 chase/TV/top-down camera, C cycle car, [ and ] previous/next corner, L toggle the AI's racing line, R record a clip. Add `?debug=1` to the URL for an fps overlay.
 
 ## Config
 
@@ -180,7 +185,7 @@ The data has some limits:
 
 - Sample rates are low, around 4 Hz for position. The track rebuild leans on fusing many laps from many drivers.
 - Brake is on/off, not pressure, so brake points come from deceleration.
-- There's no steering, tyre temperature or setup data. A ghost is a path and a speed trace. The agent drives a model of a car, not the real thing.
+- There's no steering, tyre temperature or setup data, and positions are snapped to a reference line, so a ghost is progress and a speed trace, not a line. The agent drives a model of a car, not the real thing.
 
 ## Is the comparison fair?
 
@@ -202,10 +207,12 @@ Commit messages follow Conventional Commits with the package as scope, e.g. `fea
 
 ## Disclaimer
 
-Unofficial, non-commercial project. Not affiliated with Formula 1, the FIA or any team or driver. F1 and FORMULA 1 are trademarks of Formula One Licensing B.V. Data comes via FastF1 and OpenF1 and stays subject to their terms. The repo doesn't include logos, liveries or driver images, and the viewer uses a generic car model.
+Unofficial, non-commercial project. Not affiliated with Formula 1, the FIA or any team or driver. F1 and FORMULA 1 are trademarks of Formula One Licensing B.V. Data comes via FastF1, OpenF1 and the TUMFTM racetrack-database and stays subject to their terms. The repo doesn't include logos, liveries or driver images, and the viewer uses a generic car model.
 
 ## Credits
 
 [FastF1](https://github.com/theOehrly/Fast-F1), [OpenF1](https://openf1.org), and [CleanRL](https://github.com/vwxyzjn/cleanrl), whose PPO implementation this one is modelled on.
+
+Track edges: the [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0); its centerlines are derived from © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), its widths from satellite imagery. The data is downloaded at build time, not redistributed here.
 
 MIT licensed.

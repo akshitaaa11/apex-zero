@@ -71,7 +71,7 @@ Conventions and constraints come from `AGENTS.md`. Phases and acceptance criteri
 3. Project every point onto the seed to get `(s, n)`. Bin by `s` (1 m bins) and take the **median** world position per bin as the refined centerline. Iterate 2–3 times.
 4. Smooth: fit a **periodic smoothing spline** `x(s), y(s), z(s)` (`scipy.interpolate.make_smoothing_spline`, or `splprep` with `per=1`). Pick the smoothing factor so that curvature has no spikes over 1/15 m⁻¹ that aren't in the raw data.
 5. Derive `psi(s)` (heading), `kappa(s)` (signed curvature), `grade(s) = dz/ds`, and `bank(s)` (optional, estimated from systematic lateral z-slope across `n`).
-6. Width: per `s` bin, take the 1st and 99th percentile of `n` over all cars plus a margin (`configs/tracks/<name>.yaml: width_margin_m`), clip to `[w_min, w_max]` from config, and smooth.
+6. Width: per `s` bin, take the 1st and 99th percentile of `n` over all cars plus a margin (`configs/tracks/<name>.yaml: width_margin_m`), clip to `[w_min, w_max]` from config, and smooth. **With F1 data this is not observable** (positions are map-matched, spread ~0.2 m; ADR 0003): configure `edges: {source: tumftm, track: <Name>}` to register measured edges (ADR 0004), with `nominal_width_m` (labelled as assumed) only where no source matches.
 7. Close the loop: enforce `x(0) = x(L)` with matching first and second derivatives. Align `s = 0` to the timing line (the start/finish position from the fastest lap's start).
 8. Save the `.npz` and `meta.json` (with its hash). Export `track.glb` through `track/mesh.py`.
 9. Inspect: `uv run apex track inspect <name>`. Check the curvature plot, the width plot, the elevation profile, and a 2D overlay of raw points on the centerline.
@@ -121,7 +121,7 @@ Conventions and constraints come from `AGENTS.md`. Phases and acceptance criteri
 **Steps**
 1. Pick the lap: `fastest`, a lap number, or `--lap-time 1:28.197` (closest match).
 2. Merge position and car data on `SessionTime` with linear interpolation for continuous channels, and nearest-neighbour for `nGear`, `Brake`, `DRS`.
-3. Project positions onto the track Frenet frame (windowed, see skill 2) → `s(t), n(t)`.
+3. Project positions onto the track Frenet frame (windowed, see skill 2) → `s(t)`. Positions are map-matched, so `n(t)` is ~0 and says nothing about the driver's line: keep it only as a projection diagnostic. A ghost has progress, speed, throttle, brake, gear and DRS, not a line.
 4. Make `s(t)` monotonic. Fix small reversals by isotonic regression on `s`.
 5. Resample to 50 Hz in time with a monotone cubic (PCHIP) for `s`, and linear for the rest.
 6. Validate:
@@ -178,10 +178,10 @@ Conventions and constraints come from `AGENTS.md`. Phases and acceptance criteri
 1. Choose a target: usually the pole lap (or a top-3 average) for that session.
 2. Run `apex car calibrate --track suzuka --era 2024 --target-ghost VER`.
 3. `qss/calibrate.py`:
-   - builds a racing line (the target ghost's own `n(s)` line by default, or min-curvature)
+   - builds the racing line: the minimum-curvature line within the track edges (`qss/line_opt.py`). Never the ghost's line, which the data does not contain
    - runs the QSS solver: a forward pass for acceleration limits (power, traction, drag, grade), a backward pass for braking limits, both bounded by the lateral grip `v ≤ sqrt(μ_eff(v)·g_eff / |κ|)` with aero-dependent `μ_eff`
    - optimises 2–3 scalars (`mu_scale`, `cl_a_scale`, `p_max_scale`) with `scipy.optimize.minimize` (Nelder–Mead, bounded) to match the target lap time **and** the speed-trace shape (an L2 loss on `v(s)` against the ghost, weighted)
-4. Accept if: lap-time error ≤ 1.5%, speed-trace RMS ≤ 8 km/h, and all scales stay inside the physically plausible bounds in `configs/cars/f1_<era>.yaml`.
+4. Accept if: lap-time error ≤ 1.5%, speed-trace RMS ≤ 8 km/h, and all scales stay inside the physically plausible bounds in `configs/cars/f1_<era>.yaml`. The ghost contributes time and speed only.
 5. Save `configs/cars/calibrated/<track>_<era>.yaml` and `calibration_report.json`.
 
 **Pitfalls:** don't calibrate against the AI's result. Fitting only the lap time can give an unphysical mix, such as huge grip with tiny power. The speed-trace term prevents that.
@@ -240,7 +240,7 @@ Conventions and constraints come from `AGENTS.md`. Phases and acceptance criteri
 3. For each corner, `analysis/metrics.py` computes:
    - **brake point** `s` where decel first exceeds 8 m/s² before the corner (`dv/ds`-based)
    - **entry speed** at `s_start`, **minimum speed** and its `s` (apex), and **exit speed** at `s_end + 50 m`
-   - **line**: mean `n` at entry, apex and exit, and the lateral offset between laps
+   - **line** (AI laps only): mean `n` at entry, apex and exit, and the lateral offset between AI laps or against the min-curvature reference line. Never against a ghost: ghost positions are map-matched and carry no line
    - **time delta** gained or lost across the corner window, from `delta.py`
 4. `delta.py`: Δt(s) = t_a(s) − t_b(s) on a common 1 m `s` grid.
 5. `report.py` outputs `analysis.json` (for the viewer), `report.md`, and figures: speed vs s, Δt vs s, line overlay per corner.

@@ -9,6 +9,16 @@ The complete step-by-step development roadmap for **APEX ZERO**, written for Cla
 - Each phase ends with a **gate**: every acceptance criterion must pass before you move on.
 - Workflows for each kind of task are in `SKILLS.md`. Conventions are in `AGENTS.md`.
 
+**Data limits (decided 2026-11-28, ADR 0003/0004).** F1 position data is map-matched onto one
+reference line: it carries **no lateral information**. So:
+- ghosts have no line: ghost comparisons are **braking, speed and time only**;
+- track edges come from measured external data (TUMFTM) where the layout matches, otherwise an
+  assumed width, always labelled;
+- QSS calibration (Phase 5) runs on a **minimum-curvature line within the track edges**, not on
+  a ghost's line;
+- line comparisons (`n` at entry/apex/exit, line overlays) are **AI-only** (AI vs AI, or the AI
+  against the min-curvature reference line), never AI vs ghost.
+
 ---
 
 ## Overview
@@ -118,7 +128,7 @@ _Delivered with OpenF1 as the source (ADR 0002): 2024 Suzuka Q, 20 drivers, 223 
 
 **Deliverables:** `data/processed/tracks/suzuka/{asset.npz, meta.json, track.glb}`, plus inspection plots.
 
-_Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/media/tracks/`. Gate: synthetic tests pass; build 12–15 s (< 60 s); `track.glb` passes the Khronos glTF validator (0 errors, 0 warnings), road normals all point up, the ribbon is closed, and it renders in three.js (`docs/media/tracks/suzuka_glb_*.png`). Not met: Suzuka length −0.502 % vs ±0.5 %. Width is assumed, not measured (ADR 0003)._
+_Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/media/tracks/`. Gate: synthetic tests pass; build 12–15 s (< 60 s); `track.glb` passes the Khronos glTF validator (0 errors, 0 warnings), road normals all point up, the ribbon is closed, and it renders in three.js (`docs/media/tracks/suzuka_glb_*.png`). Not met: Suzuka length −0.502 % vs ±0.5 % (kept failing by decision: the units are right, the reference line is shorter; `docs/data.md`). Widths: measured TUMFTM edges over 100 % of the lap (ADR 0004)._
 
 **Gate**
 - All synthetic tests pass. Suzuka passes the real-data checks.
@@ -134,11 +144,11 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 **Dependencies:** Phase 2. Workflow: `SKILLS.md` → *extract-ghost*.
 
 **Tasks**
-- [ ] **P3.1** `ghosts/ghost.py`: a `Ghost` dataclass with `t, s, n, x, y, z, speed, throttle, brake, gear, drs` at 50 Hz, plus meta (driver, team, year, session, lap number, official lap time, source versions, track build hash).
+- [ ] **P3.1** `ghosts/ghost.py`: a `Ghost` dataclass with `t, s, x, y, z, speed, throttle, brake, gear, drs` at 50 Hz (no `n`: positions are map-matched, so a ghost has progress `s` but no line; `x, y, z` are the reference line's at `s`), plus meta (driver, team, year, session, lap number, official lap time, source versions, track build hash).
 - [ ] **P3.2** `ghosts/extract.py`: lap selection (`fastest`, number, nearest lap time) and the merge of position and car data (interpolation rules from `SKILLS.md`).
-- [ ] **P3.3** `ghosts/align.py`: windowed Frenet projection, monotone `s` (isotonic), exact start/finish crossing interpolation, and 50 Hz PCHIP resampling.
-- [ ] **P3.4** Validation: lap time within 0.05 s, ≥ 99% inside bounds, and `ds/dt` against `Speed` RMS within 5%. Raise `GhostAlignmentError` with diagnostics if any check fails.
-- [ ] **P3.5** CLI: `apex ghost extract`, `apex ghost ls`, `apex ghost plot <id>` (speed vs s, n vs s).
+- [ ] **P3.3** `ghosts/align.py`: windowed Frenet projection to `s` only (the lateral residual is a diagnostic, never stored as a line), monotone `s` (isotonic), exact start/finish crossing interpolation, and 50 Hz PCHIP resampling.
+- [ ] **P3.4** Validation: lap time within 0.05 s, ≥ 99% inside bounds (a projection sanity check here, not a line check), and `ds/dt` against `Speed` RMS within 5%. Raise `GhostAlignmentError` with diagnostics if any check fails.
+- [ ] **P3.5** CLI: `apex ghost extract`, `apex ghost ls`, `apex ghost plot <id>` (speed, throttle and brake vs s).
 - [ ] **P3.6** Tests on the synthetic session (known ground-truth lap) and the trimmed real fixture.
 
 **Deliverables:** ghosts for the 2024 Suzuka Q top 5.
@@ -180,12 +190,12 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 
 **Goal:** a fast physics bound on lap time, used to calibrate the car to real eras and to catch an AI that's impossibly fast.
 
-**Dependencies:** Phases 3 and 4. Workflow: `SKILLS.md` → *calibrate-car*.
+**Dependencies:** Phases 3 and 4, and the unit/length question resolved (done 2026-11-28: the registration scale against TUMFTM is 1.000, so the units are right and the ~0.5 % shortfall is the reference line's path, `docs/data.md`). Workflow: `SKILLS.md` → *calibrate-car*.
 
 **Tasks**
-- [ ] **P5.1** `qss/solver.py`: given a line `n(s)`, compute the path curvature, then the velocity profile from (a) lateral-limit apex speeds with aero-dependent grip, (b) a forward pass under power, traction, drag and grade, and (c) a backward pass under braking, drag and grade. Use the g-g-v envelope from the same tyre, aero and powertrain functions as the sim. Integrate `t = ∫ ds / v`.
-- [ ] **P5.2** `qss/line_opt.py`: a minimum-curvature line within bounds (quadratic programme via `scipy.optimize` or `osqp` if approved), as a baseline line independent of the ghosts.
-- [ ] **P5.3** `qss/calibrate.py`: fit `mu_scale`, `cl_a_scale` and `p_max_scale` to the target ghost (lap time plus the speed-trace loss), within the bounds in the car config. Output `configs/cars/calibrated/<track>_<era>.yaml` and `calibration_report.json` (target, achieved, error %, speed RMS, params, hashes).
+- [ ] **P5.1** `qss/solver.py`: given a line `n(s)` (the P5.2 min-curvature line; never a ghost's line, which the data does not contain), compute the path curvature, then the velocity profile from (a) lateral-limit apex speeds with aero-dependent grip, (b) a forward pass under power, traction, drag and grade, and (c) a backward pass under braking, drag and grade. Use the g-g-v envelope from the same tyre, aero and powertrain functions as the sim. Integrate `t = ∫ ds / v`.
+- [ ] **P5.2** `qss/line_opt.py`: a minimum-curvature line within the track edges (quadratic programme via `scipy.optimize` or `osqp` if approved). This is **the** calibration line; it also serves as the reference line for AI line comparisons.
+- [ ] **P5.3** `qss/calibrate.py`: on the P5.2 min-curvature line, fit `mu_scale`, `cl_a_scale` and `p_max_scale` to the target ghost's lap time plus its speed trace `v(s)` (speed and time only), within the bounds in the car config. Output `configs/cars/calibrated/<track>_<era>.yaml` and `calibration_report.json` (target, achieved, error %, speed RMS, params, hashes).
 - [ ] **P5.4** CLI: `apex qss solve`, `apex car calibrate`.
 - [ ] **P5.5** Cross-check: the scripted driver following the QSS line and profile in the reference sim must lap within 3% of the QSS time. This validates that QSS and the sim agree.
 - [ ] **P5.6** Tests: a constant-radius circle (an analytic lap time), a straight-plus-hairpin with known braking distance, and calibration recovering known params from a synthetic ghost generated by the sim itself.
@@ -284,8 +294,8 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 **Tasks**
 - [ ] **P9.1** `analysis/delta.py`: time-at-distance curves and Δt(s) between any two laps (agent or ghost).
 - [ ] **P9.2** `analysis/corners.py`: curvature-threshold detection, merging, and naming from the track config. Add Suzuka corner names (Turn 1–2, the S Curves, Dunlop, Degner 1 and 2, Hairpin, Spoon, 130R, Casio Triangle).
-- [ ] **P9.3** `analysis/metrics.py`: brake point, entry/min/exit speed, apex `s`, line `n` at entry/apex/exit, time gained per corner, and uncertainty bands from the ghost sample spacing.
-- [ ] **P9.4** `analysis/report.py`: `analysis.json`, `report.md`, figures (speed vs s, Δt vs s, per-corner line overlay), and an automatic headline sentence for the biggest gain and its cause.
+- [ ] **P9.3** `analysis/metrics.py`: for every lap, brake point, entry/min/exit speed, apex `s` (from the speed minimum) and time gained per corner, with uncertainty bands from the ghost sample spacing. Line `n` at entry/apex/exit only for AI laps (AI vs AI, or vs the min-curvature line); never reported for a ghost.
+- [ ] **P9.4** `analysis/report.py`: `analysis.json`, `report.md`, figures (speed vs s, Δt vs s; per-corner line overlay for AI laps only), and an automatic headline sentence for the biggest gain and its cause.
 - [ ] **P9.5** CLI: `apex compare`, and `apex eval --ghosts ... --export` to chain eval → analysis → export.
 - [ ] **P9.6** Tests: synthetic laps with known differences (a later brake point by 10 m, +5 km/h minimum speed) are detected correctly, and the delta sign convention is documented and tested.
 
@@ -312,7 +322,7 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 - [ ] **P10.4** `replay/schema.ts` (mirrors Python), `loader.ts` (fetch, or drag-and-drop a folder or zip), `interpolate.ts` (binary search on t plus slerp for orientation).
 - [ ] **P10.5** `scene/track.ts`: load `track.glb`, asphalt and kerb materials, a sky, a directional light with shadows, and a ground plane.
 - [ ] **P10.6** `scene/car.ts`: a generic low-poly open-wheel car model (original geometry, no liveries), colour per car, driver-code label sprite, and an era badge.
-- [ ] **P10.7** `scene/trails.ts`: line trails coloured by speed or by car, with a toggle.
+- [ ] **P10.7** `scene/trails.ts`: line trails coloured by speed or by car, with a toggle. Only the AI has a line; ghost trails follow the reference line and are drawn as progress markers, not as a racing line.
 - [ ] **P10.8** Cameras: chase (spring-damped follow), TV (auto-switching fixed positions along the track by `s`), and top-down (orthographic).
 - [ ] **P10.9** UI: timeline scrubber with corner markers, a play/pause/speed control (0.25×–4×), a live delta bar (AI vs the selected ghost), a corner table (from `analysis.json`), and a permanent honesty label.
 - [ ] **P10.10** `record/`: MediaRecorder capture of the canvas to WebM (in-browser clip capture).
@@ -399,6 +409,7 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 | GPU throughput too low | Slow iteration | Batched sim, `torch.compile`, no host syncs, smaller-N fallback |
 | Data access or terms change | Pipeline breaks | Aggressive caching, pinned versions, schema tests, no redistribution of raw data |
 | Cross-era layout changes | Invalid comparisons | Layout check with refusal |
+| Positions are map-matched (no lateral info) | Ghost lines and observed widths are meaningless | Ghosts compared on braking, speed, time only; measured external edges (ADR 0004); assumed widths labelled |
 
 ## Milestone demos
 

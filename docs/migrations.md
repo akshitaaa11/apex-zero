@@ -4,6 +4,20 @@ Every change to a versioned format (`TrackAsset`, `Ghost`, `CarParams`, replay b
 `REPLAY_FORMAT_VERSION`, cache layout/keys) gets an entry here: the version bump, what changed,
 why, and how to migrate existing data (or that it must be regenerated).
 
+## Track config and report additions (2026-11-28, ADR 0004): backwards compatible
+
+No version bump: `TrackAsset` arrays and `meta.json` layout are unchanged; old assets still load.
+
+- `TrackConfig` gains optional `edges: {source: tumftm, track: <Name>, max_outside_m}`.
+- The asset `report` gains `width_assumed_frac`, `edges_*` (source URL and licence, sha256,
+  matched and outside fractions), `registration_*` (scale, rotation, mirrored, RMS, p95) and
+  `line_to_edges_centre_length_ratio`, `line_offset_from_edges_centre_p95_m`. `width_source`
+  can now be `tumftm` or combinations such as `tumftm+config_nominal`.
+- New cache directory `APEX_CACHE_DIR/tumftm/<commit>/<Name>.csv` (downloads, not a format of
+  ours).
+- The synthetic generator moved from `tests/fixtures/synthetic.py` to
+  `apex_zero.track.synthetic` (import path change for tests only).
+
 ## TrackAsset v1 (Phase 2, P2.1), new
 
 `track.asset.ASSET_VERSION = 1`. First version; nothing to migrate. Written to

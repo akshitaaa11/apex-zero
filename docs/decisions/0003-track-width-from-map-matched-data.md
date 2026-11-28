@@ -1,6 +1,6 @@
 # ADR 0003: Track width is not observable from F1 position data; use an explicit nominal width
 
-- **Status:** accepted (provisional: replace with a measured width when one is available)
+- **Status:** accepted; the width decision is superseded by [ADR 0004](0004-measured-edges-tumftm.md) wherever measured edges match (Suzuka and Monza: the whole lap). The refusal and the labelled `nominal_width_m` fallback remain for tracks or sections without a source.
 - **Date:** 2026-11-18
 - **Phase:** 2
 
