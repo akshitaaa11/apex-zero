@@ -167,8 +167,8 @@ def _meta(year: int = 2024) -> object:
     from apex_zero.data.cache import SessionMeta
 
     return SessionMeta(
-        source="fastf1",
-        source_version="3.9.2",
+        source="openf1",
+        source_version="api-v1",
         apex_zero_version=__version__,
         fetched_at_utc="2026-01-01T00:00:00+00:00",
         year=year,
@@ -186,19 +186,8 @@ def _meta(year: int = 2024) -> object:
     )
 
 
-@pytest.mark.parametrize(
-    ("source", "module", "func"),
-    [
-        (None, "openf1_loader", "fetch_openf1_session"),
-        ("openf1", "openf1_loader", "fetch_openf1_session"),
-        ("fastf1", "fastf1_loader", "fetch_session"),
-    ],
-)
-def test_data_fetch_dispatches_by_source(
-    monkeypatch: pytest.MonkeyPatch, source: str | None, module: str, func: str
-) -> None:
-    import importlib
-
+def test_data_fetch_reports_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apex_zero.data import openf1_loader
     from apex_zero.data.processed import FetchResult, RejectedLap
 
     calls: list[tuple[object, ...]] = []
@@ -208,22 +197,20 @@ def test_data_fetch_dispatches_by_source(
         rej = [RejectedLap(driver="VER", lap_number=3, issues=["x"])]
         return FetchResult(meta=_meta(), from_cache=bool(calls[1:]), rejected=rej)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(importlib.import_module(f"apex_zero.data.{module}"), func, fake_fetch)
+    monkeypatch.setattr(openf1_loader, "fetch_openf1_session", fake_fetch)
     args = ["data", "fetch", "--year", "2024", "--event", "Japan", "--session", "Q"]
-    if source is not None:
-        args += ["--source", source]
     first = runner.invoke(cli.app, args)
     assert first.exit_code == 0, first.output
-    assert "2 drivers, 30 laps" in first.output and "fastf1 3.9.2" in first.output
+    assert "2 drivers, 30 laps" in first.output and "openf1 api-v1" in first.output
     assert "1 lap(s) failed validation" in first.output
     second = runner.invoke(cli.app, [*args, "--force"])
     assert "processed cache (no network)" in second.output
     assert calls == [(2024, "Japan", "Q", False), (2024, "Japan", "Q", True)]
 
 
-def test_data_fetch_rejects_unknown_source() -> None:
+def test_data_fetch_has_no_source_option() -> None:
     args = ["data", "fetch", "--year", "2024", "--event", "Japan", "--session", "Q"]
-    assert runner.invoke(cli.app, [*args, "--source", "ergast"]).exit_code == 2
+    assert runner.invoke(cli.app, [*args, "--source", "fastf1"]).exit_code == 2
 
 
 def test_data_fetch_failure_exits_1(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -274,8 +261,6 @@ def synthetic_track_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     import yaml
 
     from apex_zero.config.paths import resolve_paths
-    from apex_zero.data import cache
-    from apex_zero.data.fastf1_loader import _handle_from_session, export_processed
     from apex_zero.track.synthetic import ellipse_track, make_session
     from tests.unit.track.conftest import DRIVERS, synthetic_config
 
@@ -284,15 +269,17 @@ def synthetic_track_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     monkeypatch.setenv("APEX_PROCESSED_DIR", str(tmp_path / "processed"))
     paths = resolve_paths()
     track = ellipse_track()
-    handle = _handle_from_session(
-        2024, "Q", make_session(track, np.random.default_rng(1), drivers=DRIVERS, n_laps=3)
-    )
-    export_processed(handle, paths)
-    cache.alias_record(paths, "fastf1", 2024, "Synthetic", "Q", handle.key)
+    session = make_session(track, np.random.default_rng(1), drivers=DRIVERS, n_laps=3)
+    session.write(paths)
     cfg = synthetic_config(
         track,
         sessions={
-            "reference": {"year": 2024, "event": "Synthetic", "session": "Q", "source": "fastf1"}
+            "reference": {
+                "year": 2024,
+                "event": session.event_name,
+                "session": "Q",
+                "source": "synthetic",
+            }
         },
     )
     (tmp_path / "configs/tracks").mkdir(parents=True)
@@ -351,7 +338,7 @@ def test_track_build_errors(synthetic_track_env: Path) -> None:
     missing = runner.invoke(
         cli.app, ["track", "build", "--name", "synthetic", "--no-fetch", "--year", "2023"]
     )
-    assert missing.exit_code == 1 and "apex data fetch" in missing.output
+    assert missing.exit_code == 1 and "not in the processed cache" in missing.output
     assert runner.invoke(cli.app, ["track", "inspect", "nothing"]).exit_code == 1
 
 
@@ -367,3 +354,41 @@ def test_track_build_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert "synthetic/synthetic_ellipse/seed3" in meta
     bad = runner.invoke(cli.app, ["track", "build", "--fixture", "nope", "--name", "x"])
     assert bad.exit_code == 1 and "unknown fixture" in bad.output
+
+
+def test_data_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from apex_zero.data import results
+    from apex_zero.data.results import OfficialTime
+    from apex_zero.errors import DataUnavailableError
+
+    rows = [
+        OfficialTime(2019, 17, "Japanese Grand Prix", "Q", "VET", "Ferrari", 1, 87.064),
+        OfficialTime(2019, 17, "Japanese Grand Prix", "Q", "KUB", "Williams", 20, None),
+    ]
+
+    class Fake:
+        def __init__(self, *a: object, **k: object) -> None: ...
+        def qualifying(self, year: int, circuit: str) -> list[OfficialTime]:
+            if circuit == "nowhere":
+                raise DataUnavailableError("no 2019 race at circuit 'nowhere'")
+            return rows
+
+        race_fastest_laps = qualifying
+
+        def close(self) -> None: ...
+
+    monkeypatch.setattr(results, "ResultsClient", Fake)
+    out = runner.invoke(cli.app, ["data", "results", "--year", "2019", "--circuit", "suzuka"])
+    assert out.exit_code == 0 and "1:27.064" in out.output and "text only" in out.output
+    race = runner.invoke(
+        cli.app, ["data", "results", "--year", "2019", "--circuit", "suzuka", "--session", "R"]
+    )
+    assert race.exit_code == 0
+    bad = runner.invoke(cli.app, ["data", "results", "--year", "2019", "--circuit", "nowhere"])
+    assert bad.exit_code == 1
+    assert (
+        runner.invoke(
+            cli.app, ["data", "results", "--year", "2019", "--circuit", "x", "--session", "FP1"]
+        ).exit_code
+        == 1
+    )

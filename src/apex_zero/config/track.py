@@ -57,7 +57,7 @@ class SessionRef(_Frozen):
     year: int
     event: str
     session: str
-    source: Literal["openf1", "fastf1"] = "openf1"
+    source: Literal["openf1", "synthetic"] = "openf1"
 
 
 class TrackSessions(_Frozen):
@@ -88,8 +88,9 @@ class EdgeSource(_Frozen):
     max_outside_m: float = Field(
         default=3.0,
         ge=0,
-        description="how far beyond an external edge our line may lie and still count as the "
-        "same layout (F1 cars use kerbs the measured asphalt edge excludes)",
+        description="layout-match tolerance: how far beyond an external edge the feed's "
+        "reference line may lie and still count as the same layout (not a track-limit or "
+        "kerb allowance)",
     )
 
 

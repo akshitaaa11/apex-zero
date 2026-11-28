@@ -48,7 +48,7 @@ log = get_logger(__name__)
 #: Raw samples kept on each side of the lap window.
 PAD_SAMPLES: int = 1
 
-Source = Literal["fastf1", "openf1"]
+Source = Literal["openf1", "synthetic"]
 
 
 class RejectedLap(BaseModel):

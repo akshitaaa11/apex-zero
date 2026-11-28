@@ -17,7 +17,6 @@ import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -73,45 +72,25 @@ for _name, _help in _GROUPS.items():
     app.add_typer(typer.Typer(help=_help, no_args_is_help=True), name=_name)
 
 data_app = typer.Typer(
-    help="Fetch, cache and list sessions (OpenF1, FastF1).", no_args_is_help=True
+    help="Fetch, cache and list sessions (OpenF1, 2023+) and official results.",
+    no_args_is_help=True,
 )
 app.add_typer(data_app, name="data")
 
 
-class DataSource(StrEnum):
-    """Where ``apex data fetch`` gets a session from."""
-
-    openf1 = "openf1"
-    fastf1 = "fastf1"
-
-
-_SOURCE_OPTION = typer.Option(
-    DataSource.openf1, help="openf1 (free, 2023+) or fastf1 (2018+, needs a paid F1TV account)."
-)
-
-
 @data_app.command("fetch")
 def data_fetch(
-    year: int = typer.Option(..., help="Championship year (OpenF1: 2023+, FastF1: 2018+)."),
+    year: int = typer.Option(..., help="Championship year (OpenF1 telemetry: 2023+)."),
     event: str = typer.Option(..., help="Event name, location or country, e.g. Japan."),
     session: str = typer.Option(..., help="Session code or name: FP1-3, SQ, SS, S, Q, R."),
-    source: DataSource = _SOURCE_OPTION,
     force: bool = typer.Option(False, help="Re-download and re-export even if cached."),
 ) -> None:
-    """Fetch a session and write validated Parquet for every driver lap."""
-    from apex_zero.data.processed import FetchResult
+    """Fetch a session from OpenF1 and write validated Parquet for every driver lap."""
+    from apex_zero.data.openf1_loader import fetch_openf1_session
     from apex_zero.errors import DataUnavailableError, SchemaValidationError
 
     try:
-        result: FetchResult
-        if source is DataSource.openf1:
-            from apex_zero.data.openf1_loader import fetch_openf1_session
-
-            result = fetch_openf1_session(year, event, session, force=force)
-        else:
-            from apex_zero.data.fastf1_loader import fetch_session
-
-            result = fetch_session(year, event, session, force=force)
+        result = fetch_openf1_session(year, event, session, force=force)
     except (DataUnavailableError, SchemaValidationError, ValueError) as exc:
         err_console.print(f"[red]fetch failed:[/] {exc}")
         raise typer.Exit(code=1) from exc
@@ -130,12 +109,48 @@ def data_fetch(
         )
 
 
+@data_app.command("results")
+def data_results(
+    year: int = typer.Option(..., help="Season (any; no telemetry is fetched)."),
+    circuit: str = typer.Option(..., help="Ergast circuit id, e.g. suzuka, monza."),
+    session: str = typer.Option("Q", help="Q (best qualifying lap) or R (fastest race lap)."),
+) -> None:
+    """Show official lap times from the Ergast mirror. Text only: not usable as a ghost."""
+    from apex_zero.data.results import ResultsClient
+    from apex_zero.errors import DataUnavailableError
+
+    client = ResultsClient(resolve_paths().cache_dir)
+    try:
+        if session.upper() == "Q":
+            rows = client.qualifying(year, circuit)
+        elif session.upper() == "R":
+            rows = client.race_fastest_laps(year, circuit)
+        else:
+            err_console.print("[red]--session must be Q or R")
+            raise typer.Exit(code=1)
+    except DataUnavailableError as exc:
+        err_console.print(f"[red]{exc}")
+        raise typer.Exit(code=1) from exc
+    finally:
+        client.close()
+    table = Table(title=f"{year} {rows[0].race_name} {session.upper()} (official, text only)")
+    for col in ("pos", "driver", "team", "time"):
+        table.add_column(col)
+    for r in rows:
+        t = "-" if r.time_s is None else f"{int(r.time_s // 60)}:{r.time_s % 60:06.3f}"
+        table.add_row(str(r.position), r.driver, r.constructor, t)
+    console.print(table)
+
+
 track_app = typer.Typer(help="Build and inspect track assets.", no_args_is_help=True)
 app.add_typer(track_app, name="track")
 
 #: Acceptance checks of a real-track build (IMPLEMENTATION.md Phase 2 gate).
 LENGTH_TOL_PCT = 0.5
 INSIDE_MIN_FRAC = 0.99
+#: With measured edges: the feed's reference line is a shorter path than the measured
+#: centerline (racing-line-like, docs/data.md); its length ratio must fall in this band.
+EDGES_LENGTH_RATIO = (0.993, 0.997)
 
 
 def _track_config_path(name: str, config: Path | None) -> Path:
@@ -186,12 +201,12 @@ def track_build(
         )
     try:
         if fetch:
-            from apex_zero.data.fastf1_loader import fetch_session
             from apex_zero.data.openf1_loader import fetch_openf1_session
 
             for ref in cfg.sessions.all:
-                fetcher = fetch_openf1_session if ref.source == "openf1" else fetch_session
-                res = fetcher(ref.year, ref.event, ref.session)
+                if ref.source != "openf1":
+                    continue  # synthetic sessions are written by their generator
+                res = fetch_openf1_session(ref.year, ref.event, ref.session)
                 origin = "cache" if res.from_cache else ref.source
                 console.print(f"session {res.meta.key} ({origin})")
         asset = build_track(cfg, resolve_sessions(paths, cfg.sessions.all), paths)
@@ -238,18 +253,29 @@ def _finish_track_build(asset: TrackAsset, name: str) -> None:
     asset.save(out)
     export_glb(asset, out / "track.glb")
     r = asset.report
-    length_ok = abs(float(r["length_error_pct"] or 0.0)) <= LENGTH_TOL_PCT
+    ratio = r.get("line_to_edges_centre_length_ratio")
+    if ratio is not None:
+        lo, hi = EDGES_LENGTH_RATIO
+        length_ok = lo <= float(ratio) <= hi
+        length_check = (
+            "length vs measured centerline",
+            f"ratio {float(ratio):.4f} (expected {lo}-{hi}); "
+            f"official {r['official_length_m']:.0f} m, ours {r['length_m']:.1f} m "
+            f"({r['length_error_pct']:+.3f} %, info)",
+        )
+    else:
+        length_ok = abs(float(r["length_error_pct"] or 0.0)) <= LENGTH_TOL_PCT
+        length_check = (
+            "length vs official",
+            f"{r['length_m']:.1f} m vs {r['official_length_m']:.0f} m "
+            f"({r['length_error_pct']:+.3f} %, tol ±{LENGTH_TOL_PCT} %)",
+        )
     inside_ok = float(r["fastest_laps_inside_frac"] or 0.0) >= INSIDE_MIN_FRAC
     table = Table(title=f"track {name} -> {out}")
     table.add_column("check")
     table.add_column("value")
     table.add_column("result")
-    table.add_row(
-        "length vs official",
-        f"{r['length_m']:.1f} m vs {r['official_length_m']:.0f} m "
-        f"({r['length_error_pct']:+.3f} %, tol ±{LENGTH_TOL_PCT} %)",
-        "[green]pass" if length_ok else "[red]FAIL",
-    )
+    table.add_row(*length_check, "[green]pass" if length_ok else "[red]FAIL")
     table.add_row(
         "fastest laps inside bounds",
         f"{100 * float(r['fastest_laps_inside_frac'] or 0):.2f} %"
@@ -380,10 +406,8 @@ def data_info(
     except ValueError as exc:
         err_console.print(f"[red]{exc}")
         raise typer.Exit(code=1) from exc
-    key = (
-        cache.alias_lookup(paths, "openf1", year, event, code)
-        or cache.alias_lookup(paths, "fastf1", year, event, code)
-        or cache.SessionKey(year, cache.slugify(event), code)
+    key = cache.alias_lookup(paths, "openf1", year, event, code) or cache.SessionKey(
+        year, cache.slugify(event), code
     )
     meta = cache.read_meta(paths, key)
     if meta is None:

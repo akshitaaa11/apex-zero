@@ -15,8 +15,8 @@ def make_meta(paths: Paths, key: cache.SessionKey, content: bytes = b"abc") -> c
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(content)
     meta = cache.SessionMeta(
-        source="fastf1",
-        source_version="3.9.2",
+        source="openf1",
+        source_version="api-v1",
         apex_zero_version="0.0.1",
         fetched_at_utc="2026-01-01T00:00:00+00:00",
         year=key.year,
@@ -67,7 +67,6 @@ def test_layout_is_deterministic(paths: Paths) -> None:
     assert cache.meta_path(paths, key) == root / "session_meta.json"
     assert cache.pos_path(paths, key, "VER", 7) == root / "VER/pos_lap007.parquet"
     assert cache.car_path(paths, key, "VER", 12) == root / "VER/car_lap012.parquet"
-    assert cache.fastf1_cache_dir(paths) == paths.cache_dir / "fastf1"
     assert cache.openf1_cache_dir(paths) == paths.cache_dir / "openf1"
 
 
@@ -93,9 +92,12 @@ def test_old_layout_version_is_incomplete(paths: Paths) -> None:
     make_meta(paths, key)
     path = cache.meta_path(paths, key)
     data = json.loads(path.read_text())
-    data["layout_version"] = 0
+    data["layout_version"] = 2
+    data["source"] = "fastf1"  # a v2 FastF1 export left on disk
     path.write_text(json.dumps(data))
     assert not cache.is_complete(paths, key)
+    assert cache.read_meta(paths, key) is None  # old layouts read as "not fetched"
+    assert cache.list_sessions(paths) == []  # and are skipped, not a crash
 
 
 def test_aliases_are_per_source(paths: Paths) -> None:
@@ -103,7 +105,7 @@ def test_aliases_are_per_source(paths: Paths) -> None:
     assert cache.alias_lookup(paths, "openf1", 2024, "Japan", "Q") is None
     cache.alias_record(paths, "openf1", 2024, "Japan", "Qualifying", key)
     assert cache.alias_lookup(paths, "openf1", 2024, " japan ", "q") == key
-    assert cache.alias_lookup(paths, "fastf1", 2024, "Japan", "Q") is None
+    assert cache.alias_lookup(paths, "synthetic", 2024, "Japan", "Q") is None
     assert cache.alias_lookup(paths, "openf1", 2023, "Japan", "Q") is None
     (paths.processed_dir / "aliases.json").write_text("[1, 2]")
     with pytest.raises(ValueError, match="mapping"):

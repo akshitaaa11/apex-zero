@@ -2,16 +2,10 @@
 
 Non-SI quantities carry a suffix in their name (``speed_kph``, ``angle_deg``).
 
-Telemetry unit constants (P1.4). Both FastF1 and OpenF1 relay the F1 live-timing position feed,
-whose X/Y/Z are integers in decimetres:
-
-- ``OPENF1_POS_TO_M`` is **verified**: ``tests/network/test_units.py`` measures the fastest-lap
-  polyline at two circuits against their official lengths (results in ``docs/data.md``).
-- ``FASTF1_POS_TO_M`` is taken from FastF1's own documentation (``fastf1.core.Telemetry``:
-  "X position [1/10 m]") and agrees with the OpenF1 measurement, but the FastF1 half of the
-  network test cannot run without a paid F1TV account (ADR 0002, ``docs/data.md``).
-- The OpenF1 vs FastF1 axis comparison is **not yet verified** for the same reason. Until it is,
-  code must not mix positions from the two sources in one track build.
+Telemetry unit constant (P1.4). OpenF1 relays the F1 live-timing position feed, whose X/Y/Z
+are integers in decimetres. ``OPENF1_POS_TO_M`` is **verified** twice: the fastest-lap polyline
+against official lengths at two circuits (``tests/network/test_units.py``) and a similarity fit
+against independently measured TUMFTM centerlines (scale 1.000, ``docs/data.md``).
 """
 
 from __future__ import annotations
@@ -23,7 +17,6 @@ import numpy as np
 from numpy.typing import NDArray
 
 __all__ = [
-    "FASTF1_POS_TO_M",
     "MPS_PER_KPH",
     "OPENF1_POS_TO_M",
     "deg_to_rad",
@@ -34,9 +27,6 @@ __all__ = [
 
 #: Metres per second in one kilometre per hour (1000 m / 3600 s).
 MPS_PER_KPH: float = 1000.0 / 3600.0
-
-#: Metres per FastF1 position unit (X/Y/Z are in 1/10 m). See module docstring.
-FASTF1_POS_TO_M: float = 0.1
 
 #: Metres per OpenF1 position unit (``location`` x/y/z). Verified by tests/network/test_units.py.
 OPENF1_POS_TO_M: float = 0.1

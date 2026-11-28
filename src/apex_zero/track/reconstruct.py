@@ -92,8 +92,13 @@ def resolve_sessions(paths: Paths, refs: Sequence[SessionRef]) -> list[cache.Ses
         if meta is None or meta.source != ref.source or not cache.is_complete(paths, key):
             raise TrackReconstructionError(
                 f"{ref.year} {ref.event} {ref.session} ({ref.source}) is not in the processed "
-                f"cache; run `apex data fetch --year {ref.year} --event {ref.event!r} "
-                f"--session {ref.session} --source {ref.source}`"
+                "cache; "
+                + (
+                    f"run `apex data fetch --year {ref.year} --event {ref.event!r} "
+                    f"--session {ref.session}`"
+                    if ref.source == "openf1"
+                    else "write it with SyntheticSession.write()"
+                )
             )
         keys.append(key)
     return keys

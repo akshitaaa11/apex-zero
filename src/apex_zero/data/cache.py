@@ -1,8 +1,7 @@
-"""Cache layout and keys (P1.1). Layout version 2, see ``docs/migrations.md``.
+"""Cache layout and keys (P1.1). Layout version 3, see ``docs/migrations.md``.
 
 Raw source caches live under ``APEX_CACHE_DIR``::
 
-    <cache>/fastf1/                 FastF1's own HTTP cache (``fastf1.Cache``)
     <cache>/openf1/<h[:2]>/<h>.json OpenF1 responses keyed by sha256 of the request URL
 
 Validated, SI-unit tables live under ``APEX_PROCESSED_DIR``::
@@ -45,7 +44,6 @@ __all__ = [
     "alias_lookup",
     "alias_record",
     "car_path",
-    "fastf1_cache_dir",
     "file_record",
     "is_complete",
     "laps_path",
@@ -61,7 +59,7 @@ __all__ = [
 ]
 
 #: Bump (with a ``docs/migrations.md`` entry) whenever the layout or ``SessionMeta`` changes.
-CACHE_LAYOUT_VERSION: int = 2
+CACHE_LAYOUT_VERSION: int = 3
 
 #: Canonical session code -> session name used by FastF1 and OpenF1.
 SESSION_NAMES: dict[str, str] = {
@@ -127,11 +125,6 @@ class SessionKey:
         return cls(int(year), slug, session)
 
 
-def fastf1_cache_dir(paths: Paths) -> Path:
-    """FastF1's HTTP cache directory."""
-    return paths.cache_dir / "fastf1"
-
-
 def openf1_cache_dir(paths: Paths) -> Path:
     """OpenF1 response cache directory."""
     return paths.cache_dir / "openf1"
@@ -178,7 +171,7 @@ class SessionMeta(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     layout_version: int = CACHE_LAYOUT_VERSION
-    source: Literal["fastf1", "openf1"]
+    source: Literal["openf1", "synthetic"]
     source_version: str
     apex_zero_version: str
     fetched_at_utc: str
@@ -244,7 +237,10 @@ def read_meta(paths: Paths, key: SessionKey) -> SessionMeta | None:
     path = meta_path(paths, key)
     if not path.is_file():
         return None
-    return SessionMeta.model_validate_json(path.read_text(encoding="utf-8"))
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if raw.get("layout_version") != CACHE_LAYOUT_VERSION:
+        return None  # older layout: treated as not fetched
+    return SessionMeta.model_validate(raw)
 
 
 def is_complete(paths: Paths, key: SessionKey, verify_hashes: bool = True) -> bool:
@@ -310,11 +306,17 @@ def alias_record(
 
 
 def list_sessions(paths: Paths, year: int | None = None) -> list[SessionMeta]:
-    """All sessions in the processed cache (optionally one year), sorted by key."""
+    """Sessions in the processed cache (optionally one year), sorted by key.
+
+    Exports from an older layout version (e.g. v2 FastF1 exports) are skipped: they are not
+    readable as current metadata and are re-fetched on demand.
+    """
     root = paths.processed_dir
     pattern = f"{year}/*/*/session_meta.json" if year is not None else "*/*/*/session_meta.json"
-    metas = [
-        SessionMeta.model_validate_json(p.read_text(encoding="utf-8"))
-        for p in sorted(root.glob(pattern))
-    ]
+    metas = []
+    for p in sorted(root.glob(pattern)):
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if raw.get("layout_version") != CACHE_LAYOUT_VERSION:
+            continue
+        metas.append(SessionMeta.model_validate(raw))
     return sorted(metas, key=lambda m: m.key)

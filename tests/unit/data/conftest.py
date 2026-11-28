@@ -10,7 +10,6 @@ import pytest
 
 from apex_zero.config.paths import Paths
 from apex_zero.utils.units import OPENF1_POS_TO_M
-from apex_zero.track.synthetic import FakeSession, ellipse_track, figure_eight_track, make_session
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 REAL_LAP = FIXTURES / "openf1_suzuka_2024_q_ver_fastest.json"
@@ -23,16 +22,6 @@ def paths(tmp_path: Path) -> Paths:
         processed_dir=tmp_path / "processed",
         runs_dir=tmp_path / "runs",
     )
-
-
-@pytest.fixture
-def fake_session() -> FakeSession:
-    return make_session(ellipse_track(), np.random.default_rng(7), n_laps=2)
-
-
-@pytest.fixture
-def fig8_session() -> FakeSession:
-    return make_session(figure_eight_track(), np.random.default_rng(11), n_laps=2)
 
 
 @pytest.fixture(scope="session")

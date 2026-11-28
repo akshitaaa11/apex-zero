@@ -1,9 +1,9 @@
 """Column contracts for the processed session tables, and their validators (P1.3).
 
-Processed tables are written by ``data.openf1_loader`` or ``data.fastf1_loader`` and read by
-every later phase. They are **SI**: the conversion from source units happens once, at ingest.
-``SessionTime`` is seconds on the source's session clock: FastF1's ``SessionTime``, or for
-OpenF1 seconds since the session's scheduled ``date_start``. Times are only comparable within
+Processed tables are written by ``data.openf1_loader`` (or the synthetic generator) and read
+by every later phase. They are **SI**: the conversion from source units happens once, at ingest.
+``SessionTime`` is seconds on the source's session clock: for OpenF1, seconds since the
+session's scheduled ``date_start``. Times are only comparable within
 one session export.
 
 ``position`` (one Parquet file per driver lap, raw samples, ~4 Hz):

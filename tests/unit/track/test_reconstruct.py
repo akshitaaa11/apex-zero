@@ -9,8 +9,6 @@ import pytest
 
 from apex_zero.config.paths import Paths
 from apex_zero.config.track import TrackConfig
-from apex_zero.data import cache
-from apex_zero.data.fastf1_loader import _handle_from_session, export_processed
 from apex_zero.errors import TrackReconstructionError
 from apex_zero.track.asset import TrackAsset
 from apex_zero.track.centerline import LapPoints, project_laps
@@ -159,14 +157,18 @@ def test_build_track_from_processed_cache(tmp_path: Path, ellipse: SyntheticTrac
     """End to end through the cache: export a synthetic session, then build from disk."""
     paths = Paths(tmp_path / "c", tmp_path / "p", tmp_path / "r")
     session = make_session(ellipse, np.random.default_rng(1), drivers=DRIVERS, n_laps=3)
-    handle = _handle_from_session(2024, "Q", session)
-    export_processed(handle, paths)
-    cache.alias_record(paths, "fastf1", 2024, "Synthetic", "Q", handle.key)
+    meta = session.write(paths)
+    assert meta.source == "synthetic"
     cfg = synthetic_config(
         ellipse,
         refine_iterations=1,
         sessions={
-            "reference": {"year": 2024, "event": "Synthetic", "session": "Q", "source": "fastf1"}
+            "reference": {
+                "year": 2024,
+                "event": session.event_name,
+                "session": "Q",
+                "source": "synthetic",
+            }
         },
     )
     asset = build_track(cfg, paths=paths)
@@ -182,5 +184,10 @@ def test_build_track_from_processed_cache(tmp_path: Path, ellipse: SyntheticTrac
             )
         }
     )
-    with pytest.raises(TrackReconstructionError, match="apex data fetch"):
+    with pytest.raises(TrackReconstructionError, match="SyntheticSession.write"):
         resolve_sessions(paths, missing.sessions.all)
+    from apex_zero.config.track import SessionRef
+
+    openf1_ref = SessionRef(year=2024, event="Japan", session="Q", source="openf1")
+    with pytest.raises(TrackReconstructionError, match="apex data fetch --year 2024"):
+        resolve_sessions(paths, [openf1_ref])

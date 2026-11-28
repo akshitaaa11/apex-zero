@@ -9,10 +9,9 @@ Two closed tracks with elevation:
 
 ``make_session`` drives several "drivers" round a track for a few laps, each with its own
 lateral-offset profile and a curvature-dependent speed profile, and samples position and car
-data at ~4 Hz with timestamp jitter and position noise, like the real feed. The output has the
-shape of a loaded FastF1 session (``laps`` frame with timedeltas, ``pos_data``/``car_data`` dicts
-keyed by car number, raw position units of 1/10 m, speed in km/h), so it can be fed to
-``apex_zero.data.fastf1_loader`` unchanged.
+data at ~4 Hz with timestamp jitter and position noise, like the real feed. The output is in the
+processed SI contracts (``data.schemas``) with its ground truth, and ``write()`` stores it in the
+processed cache as ``source: "synthetic"``.
 
 Every function takes an explicit ``np.random.Generator``.
 
@@ -36,8 +35,9 @@ from numpy.typing import NDArray
 from apex_zero.config.track import TrackConfig
 
 if TYPE_CHECKING:
+    from apex_zero.config.paths import Paths
+    from apex_zero.data.cache import SessionMeta
     from apex_zero.track.centerline import LapPoints
-from apex_zero.utils.units import FASTF1_POS_TO_M
 
 FloatArray = NDArray[np.float64]
 
@@ -114,20 +114,75 @@ def blob_track(ds: float = 1.0) -> SyntheticTrack:
 
 
 @dataclass
-class FakeSession:
-    """Implements ``apex_zero.data.fastf1_loader.FastF1Session`` for tests."""
+class SyntheticSession:
+    """A synthetic session in the processed (SI) contracts, plus its ground truth.
+
+    Attributes:
+        name: Session name (``"Qualifying"``).
+        event_name: Event name (also gives the cache slug).
+        track: The ground-truth track.
+        laps: ``LAPS``-contract table.
+        pos: ``POSITION``-contract frames by car number (whole session).
+        car: ``CAR``-contract frames by car number (whole session).
+        lap_times_s: Ground-truth lap times [s] per driver code, in lap order.
+        truth_t: ``(K,)`` time since a driver's run start [s] (shared by all drivers).
+        truth_s: ``(K,)`` distance along the run (multi-lap) at ``truth_t`` [m].
+        run_start_s: Session time each driver's run starts [s], by driver code.
+    """
 
     name: str
-    event: pd.Series
-    laps: pd.DataFrame
-    pos_data: dict[str, pd.DataFrame]
-    car_data: dict[str, pd.DataFrame]
+    event_name: str
     track: SyntheticTrack = field(repr=False)
-    #: Ground-truth lap times [s] per driver code, in lap order.
+    laps: pd.DataFrame = field(repr=False)
+    pos: dict[str, pd.DataFrame] = field(repr=False)
+    car: dict[str, pd.DataFrame] = field(repr=False)
     lap_times_s: dict[str, list[float]] = field(default_factory=dict)
+    truth_t: FloatArray = field(default_factory=lambda: np.zeros(0), repr=False)
+    truth_s: FloatArray = field(default_factory=lambda: np.zeros(0), repr=False)
+    run_start_s: dict[str, float] = field(default_factory=dict)
 
-    def load(self, **_: object) -> None:
-        """No-op (data is already 'loaded')."""
+    def true_s(self, driver: str, t: FloatArray) -> FloatArray:
+        """Ground-truth distance along the driver's run at session times ``t`` [m]."""
+        out: FloatArray = np.interp(
+            np.asarray(t) - self.run_start_s[driver], self.truth_t, self.truth_s
+        )
+        return out
+
+    def write(self, paths: Paths, year: int = 2024, session: str = "Q") -> SessionMeta:
+        """Store the session in the processed cache (``source: "synthetic"``).
+
+        The fetch alias is recorded under the event name, so a track config can reference the
+        session as ``{year, event: <event_name>, session, source: synthetic}``.
+        """
+        from apex_zero.data import cache
+        from apex_zero.data.processed import (
+            SessionIdentity,
+            iter_laps,
+            remember_query,
+            write_session,
+        )
+
+        key = cache.SessionKey(
+            year, cache.slugify(self.event_name), cache.normalize_session(session)
+        )
+        ident = SessionIdentity(
+            key=key,
+            event_name=self.event_name,
+            round_number=None,
+            country="Testland",
+            location="Testville",
+            session_name=self.name,
+        )
+        meta, _ = write_session(
+            paths,
+            ident,
+            self.laps,
+            iter_laps(self.laps, self.pos, self.car),
+            source="synthetic",
+            source_version="apex-zero",
+        )
+        remember_query(paths, "synthetic", year, self.event_name, session, key)
+        return meta
 
 
 def _sample_times(
@@ -136,7 +191,8 @@ def _sample_times(
     n = int((t_end - t_start) * rate_hz * 1.2) + 2
     dt = (1.0 / rate_hz) * (1.0 + rng.uniform(-0.15, 0.15, n))
     t = t_start + rng.uniform(0, 1.0 / rate_hz) + np.cumsum(dt)
-    return t[t < t_end]
+    out: FloatArray = t[t < t_end]
+    return out
 
 
 def make_session(
@@ -150,8 +206,13 @@ def make_session(
     t0_s: float = 600.0,
     session_name: str = "Qualifying",
     lateral_frac: tuple[float, float] = (0.3, 0.8),
-) -> FakeSession:
-    """Simulate ``n_laps`` consecutive flying laps per driver.
+) -> SyntheticSession:
+    """Simulate ``n_laps`` consecutive laps per driver, sampled like the real feed.
+
+    Every driver follows the same speed profile (curvature-limited), with its own lateral-offset
+    profile. Position and car data are sampled independently at ~``rate_hz`` with timestamp
+    jitter; positions get Gaussian noise and are quantised to 0.1 m, speed to 1 km/h, like the
+    live-timing feed.
 
     Args:
         track: Ground-truth track.
@@ -162,7 +223,7 @@ def make_session(
         pos_noise_m: Gaussian position noise per axis [m].
         v_max_mps: Speed on straights; corners slow down with curvature.
         t0_s: Session time of the first driver's lap-1 start.
-        session_name: FastF1 session name.
+        session_name: Session name.
         lateral_frac: Range of each driver's lateral-offset amplitude as a fraction of the
             half-width. ``(0, 0)`` makes every car follow the centerline exactly, like
             map-matched feed positions.
@@ -173,55 +234,48 @@ def make_session(
     t_grid = np.concatenate([[0.0], np.cumsum(ds / v[:-1])])
 
     laps_rows: list[dict[str, object]] = []
-    pos_data: dict[str, pd.DataFrame] = {}
-    car_data: dict[str, pd.DataFrame] = {}
+    pos: dict[str, pd.DataFrame] = {}
+    car: dict[str, pd.DataFrame] = {}
     lap_times: dict[str, list[float]] = {}
+    starts: dict[str, float] = {}
     for i, drv in enumerate(drivers):
         num = str(i + 1)
         start = t0_s + 90.0 * i
+        starts[drv] = start
         amp = rng.uniform(*lateral_frac) * track.half_width_m
         phase = rng.uniform(0, 2 * np.pi)
         k = int(rng.integers(2, 6))
-
-        # time -> s along the (multi-lap) run
-        def s_of(t: FloatArray, start: float = start) -> FloatArray:
-            out: FloatArray = np.interp(t - start, t_grid, s_grid)
-            return out
-
         t_end = start + float(t_grid[-1])
+
         tp = _sample_times(start - 2.0, t_end + 2.0, rate_hz, rng)
-        sp = s_of(tp)
+        sp = np.interp(tp - start, t_grid, s_grid)
         center, normal = track.at(sp)
         n_off = amp * np.sin(2 * np.pi * k * sp / track.length_m + phase)
         xyz = center.copy()
         xyz[:, :2] += normal * n_off[:, None]
-        xyz += rng.normal(0.0, pos_noise_m, xyz.shape)
-        pos_data[num] = pd.DataFrame(
+        xyz = np.round(xyz + rng.normal(0.0, pos_noise_m, xyz.shape), 1)
+        pos[num] = pd.DataFrame(
             {
-                "Date": pd.Timestamp("2024-01-01") + pd.to_timedelta(tp, unit="s"),
-                "Status": "OnTrack",
-                "X": np.round(xyz[:, 0] / FASTF1_POS_TO_M),
-                "Y": np.round(xyz[:, 1] / FASTF1_POS_TO_M),
-                "Z": np.round(xyz[:, 2] / FASTF1_POS_TO_M),
-                "Source": "pos",
-                "SessionTime": pd.to_timedelta(tp, unit="s"),
+                "SessionTime": tp,
+                "X": xyz[:, 0],
+                "Y": xyz[:, 1],
+                "Z": xyz[:, 2],
+                "Status": pd.Series(["OnTrack"] * len(tp), dtype="object"),
             }
         )
 
         tc = _sample_times(start - 2.0, t_end + 2.0, rate_hz, rng)
         vc = np.interp(np.clip(tc - start, 0, t_grid[-1]), t_grid, v)
         accel = np.gradient(vc, tc)
-        car_data[num] = pd.DataFrame(
+        car[num] = pd.DataFrame(
             {
-                "Date": pd.Timestamp("2024-01-01") + pd.to_timedelta(tc, unit="s"),
+                "SessionTime": tc,
+                "Speed": np.round(vc * 3.6) / 3.6,
                 "RPM": 8000.0 + 50.0 * vc,
-                "Speed": np.round(vc * 3.6),
-                "nGear": np.clip((vc / 12).astype(int) + 1, 1, 8),
-                "Throttle": np.where(accel >= 0, 100.0, 0.0),
-                "Brake": accel < -2.0,
-                "DRS": 8,
-                "Source": "car",
-                "SessionTime": pd.to_timedelta(tc, unit="s"),
+                "nGear": pd.array(np.clip((vc / 12).astype(int) + 1, 1, 8), dtype="Int64"),
+                "Throttle": np.where(accel >= 0, 1.0, 0.0),
+                "Brake": pd.array(accel < -2.0, dtype="boolean"),
+                "DRS": pd.array(np.full(len(tc), 8), dtype="Int64"),
             }
         )
 
@@ -232,41 +286,42 @@ def make_session(
             lt = lap_end - lap_start
             laps_rows.append(
                 {
-                    "Time": pd.Timedelta(lap_end, unit="s"),
                     "Driver": drv,
                     "DriverNumber": num,
-                    "LapTime": pd.Timedelta(lt, unit="s"),
-                    "LapNumber": float(j + 1),
-                    "Stint": 1.0,
-                    "PitOutTime": pd.NaT,
-                    "PitInTime": pd.NaT,
-                    "Sector1Time": pd.Timedelta(lt * 0.3, unit="s"),
-                    "Sector2Time": pd.Timedelta(lt * 0.4, unit="s"),
-                    "Sector3Time": pd.Timedelta(lt * 0.3, unit="s"),
+                    "LapNumber": j + 1,
+                    "LapStartTime": lap_start,
+                    "LapEndTime": lap_end,
+                    "LapTime": lt,
+                    "Sector1Time": lt * 0.3,
+                    "Sector2Time": lt * 0.4,
+                    "Sector3Time": lt * 0.3,
+                    "PitInTime": np.nan,
+                    "PitOutTime": np.nan,
                     "Compound": "SOFT",
                     "TyreLife": float(j + 1),
-                    "LapStartTime": pd.Timedelta(lap_start, unit="s"),
                     "IsAccurate": j > 0,
                     "Deleted": False,
                 }
             )
 
-    event = pd.Series(
-        {
-            "EventName": f"{track.name.replace('_', ' ').title()} Grand Prix",
-            "RoundNumber": 99,
-            "Country": "Testland",
-            "Location": "Testville",
-        }
-    )
-    return FakeSession(
+    laps = pd.DataFrame(laps_rows)
+    laps["Driver"] = laps["Driver"].astype("object")
+    laps["DriverNumber"] = laps["DriverNumber"].astype("object")
+    laps["Compound"] = laps["Compound"].astype("object")
+    laps["LapNumber"] = laps["LapNumber"].astype("Int64")
+    laps["IsAccurate"] = laps["IsAccurate"].astype("boolean")
+    laps["Deleted"] = laps["Deleted"].astype("boolean")
+    return SyntheticSession(
         name=session_name,
-        event=event,
-        laps=pd.DataFrame(laps_rows),
-        pos_data=pos_data,
-        car_data=car_data,
+        event_name=f"{track.name.replace('_', ' ').title()} Grand Prix",
         track=track,
+        laps=laps.sort_values(["Driver", "LapNumber"]).reset_index(drop=True),
+        pos=pos,
+        car=car,
         lap_times_s=lap_times,
+        truth_t=t_grid,
+        truth_s=s_grid,
+        run_start_s=starts,
     )
 
 
@@ -280,14 +335,11 @@ FIXTURES: dict[str, Callable[[], SyntheticTrack]] = {
 DEFAULT_DRIVERS: tuple[str, ...] = tuple(f"D{i:02d}" for i in range(20))
 
 
-def lap_points(session: FakeSession) -> list[LapPoints]:
-    """Accurate laps of a synthetic session as reconstruction input (SI, via the data layer)."""
-    from apex_zero.data.fastf1_loader import convert_laps, convert_pos
+def lap_points(session: SyntheticSession) -> list[LapPoints]:
+    """Accurate laps of a synthetic session as reconstruction input."""
     from apex_zero.data.processed import iter_laps
     from apex_zero.track.centerline import LapPoints  # noqa: F811
 
-    laps = convert_laps(session.laps)
-    pos = {k: convert_pos(v) for k, v in session.pos_data.items()}
     return [
         LapPoints(
             lap_id=f"{dl.driver}/{dl.lap_number}",
@@ -296,7 +348,7 @@ def lap_points(session: FakeSession) -> list[LapPoints]:
             t_start=float(dl.lap["LapStartTime"]),
             t_end=float(dl.lap["LapEndTime"]),
         )
-        for dl in iter_laps(laps, pos, pos, accurate_only=True)
+        for dl in iter_laps(session.laps, session.pos, session.car, accurate_only=True)
     ]
 
 
