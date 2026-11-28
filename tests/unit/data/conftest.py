@@ -24,12 +24,6 @@ def paths(tmp_path: Path) -> Paths:
     )
 
 
-@pytest.fixture(scope="session")
-def real_lap() -> dict[str, Any]:
-    data: dict[str, Any] = json.loads(REAL_LAP.read_text(encoding="utf-8"))
-    return data
-
-
 def openf1_position_frame(records: list[dict[str, Any]]) -> pd.DataFrame:
     """Real OpenF1 location samples -> POSITION-contract frame (time relative to first sample)."""
     t = pd.to_datetime([r["date"] for r in records], format="ISO8601")
