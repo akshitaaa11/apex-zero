@@ -10,7 +10,7 @@ import pytest
 
 from apex_zero.config.paths import Paths
 from apex_zero.utils.units import OPENF1_POS_TO_M
-from tests.fixtures.synthetic import FakeSession, ellipse_track, figure_eight_track, make_session
+from apex_zero.track.synthetic import FakeSession, ellipse_track, figure_eight_track, make_session
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 REAL_LAP = FIXTURES / "openf1_suzuka_2024_q_ver_fastest.json"

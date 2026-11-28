@@ -24,7 +24,7 @@ from apex_zero.track.reconstruct import (
     shift_start,
     track_dir,
 )
-from tests.fixtures.synthetic import SyntheticTrack, make_session
+from apex_zero.track.synthetic import SyntheticTrack, make_session
 from tests.unit.track.conftest import DRIVERS, laps_of, synthetic_config
 
 REPO = Path(__file__).resolve().parents[3]
@@ -111,10 +111,10 @@ def test_map_matched_data_needs_nominal_width(ellipse: SyntheticTrack) -> None:
             pos_noise_m=0.05,
         )
     )
-    cfg = synthetic_config(ellipse)
+    cfg = synthetic_config(ellipse, refine_iterations=1)  # width logic under test, not geometry
     with pytest.raises(TrackReconstructionError, match="not observable"):
         reconstruct(cfg, snapped, ["x"])
-    asset = reconstruct(synthetic_config(ellipse, nominal_width_m=12.0), snapped, ["x"])
+    asset = reconstruct(cfg.model_copy(update={"nominal_width_m": 12.0}), snapped, ["x"])
     assert asset.report["width_source"] == "config_nominal"
     assert asset.report["bank_source"] == "not_observable"
     assert np.allclose(asset.w_left, 6.0) and np.allclose(asset.bank, 0.0)
@@ -164,6 +164,7 @@ def test_build_track_from_processed_cache(tmp_path: Path, ellipse: SyntheticTrac
     cache.alias_record(paths, "fastf1", 2024, "Synthetic", "Q", handle.key)
     cfg = synthetic_config(
         ellipse,
+        refine_iterations=1,
         sessions={
             "reference": {"year": 2024, "event": "Synthetic", "session": "Q", "source": "fastf1"}
         },

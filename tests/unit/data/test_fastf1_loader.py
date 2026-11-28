@@ -21,7 +21,7 @@ from apex_zero.data.fastf1_loader import (
 )
 from apex_zero.data.schemas import CAR, LAPS, POSITION, validate_frame
 from apex_zero.errors import DataUnavailableError, SchemaValidationError
-from tests.fixtures.synthetic import FakeSession
+from apex_zero.track.synthetic import FakeSession
 
 
 class FakeEvent:

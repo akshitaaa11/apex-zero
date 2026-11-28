@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from apex_zero.track.synthetic import ellipse_track, figure_eight_track, make_session
 from apex_zero.utils.units import FASTF1_POS_TO_M
-from tests.fixtures.synthetic import ellipse_track, figure_eight_track, make_session
 
 
 def test_ellipse_length_matches_ramanujan() -> None:

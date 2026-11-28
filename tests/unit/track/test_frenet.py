@@ -13,7 +13,7 @@ from apex_zero.track.frenet import (
     world_to_frenet,
     wrap_s,
 )
-from tests.fixtures.synthetic import ellipse_track, figure_eight_track
+from apex_zero.track.synthetic import ellipse_track, figure_eight_track
 
 ELLIPSE = RefLine.resample(ellipse_track().xyz, 1.0)
 FIG8 = RefLine.resample(figure_eight_track().xyz, 1.0)

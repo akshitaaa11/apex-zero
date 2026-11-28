@@ -72,7 +72,11 @@ def plot_track(asset: TrackAsset, out_dir: Path) -> list[Path]:
     ax.set_xlabel("s [m]")
     ax.set_ylabel("boundary offset [m]")
     ax.legend()
-    note = " (ASSUMED: not observable in the data)" if width_src == "config_nominal" else ""
+    assumed = float(asset.report.get("width_assumed_frac") or 0.0)
+    if "config_nominal" in str(width_src):
+        note = f" (source {width_src}; {100 * assumed:.0f} % ASSUMED, not measured)"
+    else:
+        note = f" (source {width_src})"
     ax.set_title(_title(asset, f"width{note}"))
     paths.append(_save(fig, out_dir / f"{asset.name}_width.png"))
 

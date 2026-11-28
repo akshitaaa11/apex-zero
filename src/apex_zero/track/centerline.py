@@ -42,6 +42,7 @@ from apex_zero.track.frenet import RefLine, frenet_to_world, world_to_frenet
 __all__ = [
     "LapPoints",
     "bin_medians",
+    "continuous_s",
     "periodic_smooth",
     "project_laps",
     "refine_line",
@@ -169,20 +170,27 @@ def project_laps(
         Per lap ``(s, n, h)`` arrays; invalid projections are NaN.
     """
     out: list[tuple[FloatArray, FloatArray, FloatArray]] = []
+    # Time-derived hints are only good to a few hundred metres: search ±400 m on a 5 m copy of
+    # the line (5x fewer candidate segments), then refine on the full line below.
+    coarse_line = RefLine.resample(line.xyz, 5.0) if hints is None else None
     for i, lap in enumerate(laps):
         if hints is not None:
             hint = hints[i]
         else:
+            assert coarse_line is not None
             frac = (lap.t - lap.t_start) / max(lap.t_end - lap.t_start, 1e-9)
-            coarse = world_to_frenet(line, lap.xyz, frac * line.length, window_m=400.0)
-            hint = _continuous(coarse.s, line.length)
+            coarse = world_to_frenet(
+                coarse_line, lap.xyz, frac * coarse_line.length, window_m=400.0
+            )
+            scale = line.length / coarse_line.length
+            hint = continuous_s(coarse.s * scale, line.length)
         f = world_to_frenet(line, lap.xyz, hint, window_m=window_m)
         s = np.where(f.valid, f.s, np.nan)
         out.append((s, np.where(f.valid, f.n, np.nan), np.where(f.valid, f.h, np.nan)))
     return out
 
 
-def _continuous(s: FloatArray, length: float) -> FloatArray:
+def continuous_s(s: FloatArray, length: float) -> FloatArray:
     """Replace jumps (wrong-branch projections) by a running median of the unwrapped ``s``."""
     unwrapped = np.unwrap(s * (2 * np.pi / length)) * (length / (2 * np.pi))
     k = 5

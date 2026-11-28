@@ -276,7 +276,7 @@ def synthetic_track_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     from apex_zero.config.paths import resolve_paths
     from apex_zero.data import cache
     from apex_zero.data.fastf1_loader import _handle_from_session, export_processed
-    from tests.fixtures.synthetic import ellipse_track, make_session
+    from apex_zero.track.synthetic import ellipse_track, make_session
     from tests.unit.track.conftest import DRIVERS, synthetic_config
 
     monkeypatch.chdir(tmp_path)
@@ -353,3 +353,17 @@ def test_track_build_errors(synthetic_track_env: Path) -> None:
     )
     assert missing.exit_code == 1 and "apex data fetch" in missing.output
     assert runner.invoke(cli.app, ["track", "inspect", "nothing"]).exit_code == 1
+
+
+def test_track_build_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APEX_PROCESSED_DIR", str(tmp_path / "processed"))
+    built = runner.invoke(
+        cli.app,
+        ["track", "build", "--fixture", "synthetic_ellipse", "--name", "ell", "--seed", "3"],
+    )
+    assert built.exit_code == 0, built.output
+    assert "pass" in built.output
+    meta = (tmp_path / "processed/tracks/ell/meta.json").read_text()
+    assert "synthetic/synthetic_ellipse/seed3" in meta
+    bad = runner.invoke(cli.app, ["track", "build", "--fixture", "nope", "--name", "x"])
+    assert bad.exit_code == 1 and "unknown fixture" in bad.output

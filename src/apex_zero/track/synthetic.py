@@ -1,4 +1,5 @@
-"""Synthetic sessions with known ground truth (P1.7).
+"""Synthetic tracks and sessions with known ground truth (P1.7; moved here from
+``tests/fixtures`` so that ``apex track build --fixture`` can use it).
 
 Two closed tracks with elevation:
 
@@ -14,16 +15,28 @@ keyed by car number, raw position units of 1/10 m, speed in km/h), so it can be 
 ``apex_zero.data.fastf1_loader`` unchanged.
 
 Every function takes an explicit ``np.random.Generator``.
+
+``FIXTURES`` names the two tracks for ``apex track build --fixture``; :func:`lap_points` turns a
+session into the reconstruction's input and :func:`synthetic_config` gives the matching config.
+The synthetic feed is deliberately noisier than the real one (0.3 m position noise per axis,
+drivers spread up to ±4.8 m across a 12 m road), so its config uses longer smoothing scales
+than ``configs/tracks/suzuka.yaml``, whose feed is map-matched (spread ~0.2 m).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
+from apex_zero.config.track import TrackConfig
+
+if TYPE_CHECKING:
+    from apex_zero.track.centerline import LapPoints
 from apex_zero.utils.units import FASTF1_POS_TO_M
 
 FloatArray = NDArray[np.float64]
@@ -58,7 +71,8 @@ class SyntheticTrack:
         d1 = np.gradient(pts, self.s, axis=0)
         d2 = np.gradient(d1, self.s, axis=0)
         k = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) / np.hypot(*d1.T) ** 3
-        return np.interp(np.mod(s, self.length_m), self.s, k)
+        out: FloatArray = np.interp(np.mod(s, self.length_m), self.s, k)
+        return out
 
 
 def _resample(name: str, xyz_dense: FloatArray, half_width_m: float, ds: float) -> SyntheticTrack:
@@ -89,6 +103,14 @@ def figure_eight_track(
         [scale_m * np.sin(t), scale_m * np.sin(t) * np.cos(t), bridge_m * np.cos(t)]
     )
     return _resample("synthetic_figure8", xyz, 6.0, ds)
+
+
+def blob_track(ds: float = 1.0) -> SyntheticTrack:
+    """An irregular closed track with no mirror symmetry (registration tests need one)."""
+    t = np.linspace(0.0, 2 * np.pi, 20000, endpoint=False)
+    r = 400 + 60 * np.cos(t) + 40 * np.sin(2 * t + 0.7) + 25 * np.cos(3 * t + 1.1)
+    xyz = np.column_stack([1.3 * r * np.cos(t), r * np.sin(t), 4.0 * np.sin(t + 0.4)])
+    return _resample("synthetic_blob", xyz, 6.0, ds)
 
 
 @dataclass
@@ -163,7 +185,8 @@ def make_session(
 
         # time -> s along the (multi-lap) run
         def s_of(t: FloatArray, start: float = start) -> FloatArray:
-            return np.interp(t - start, t_grid, s_grid)
+            out: FloatArray = np.interp(t - start, t_grid, s_grid)
+            return out
 
         t_end = start + float(t_grid[-1])
         tp = _sample_times(start - 2.0, t_end + 2.0, rate_hz, rng)
@@ -245,3 +268,49 @@ def make_session(
         track=track,
         lap_times_s=lap_times,
     )
+
+
+#: Fixture name -> track constructor (``apex track build --fixture <name>``).
+FIXTURES: dict[str, Callable[[], SyntheticTrack]] = {
+    "synthetic_ellipse": ellipse_track,
+    "synthetic_figure8": figure_eight_track,
+}
+
+#: A realistic session size: 20 cars, 3 laps each (lap 1 is an out-lap -> 40 accurate laps).
+DEFAULT_DRIVERS: tuple[str, ...] = tuple(f"D{i:02d}" for i in range(20))
+
+
+def lap_points(session: FakeSession) -> list[LapPoints]:
+    """Accurate laps of a synthetic session as reconstruction input (SI, via the data layer)."""
+    from apex_zero.data.fastf1_loader import convert_laps, convert_pos
+    from apex_zero.data.processed import iter_laps
+    from apex_zero.track.centerline import LapPoints  # noqa: F811
+
+    laps = convert_laps(session.laps)
+    pos = {k: convert_pos(v) for k, v in session.pos_data.items()}
+    return [
+        LapPoints(
+            lap_id=f"{dl.driver}/{dl.lap_number}",
+            t=dl.pos["SessionTime"].to_numpy(dtype=np.float64),
+            xyz=dl.pos[["X", "Y", "Z"]].to_numpy(dtype=np.float64),
+            t_start=float(dl.lap["LapStartTime"]),
+            t_end=float(dl.lap["LapEndTime"]),
+        )
+        for dl in iter_laps(laps, pos, pos, accurate_only=True)
+    ]
+
+
+def synthetic_config(
+    track: SyntheticTrack, name: str = "synthetic", **overrides: Any
+) -> TrackConfig:
+    """Track config for a synthetic track (see module docstring for the smoothing choice)."""
+    data: dict[str, Any] = {
+        "name": name,
+        "official_length_m": track.length_m,
+        "width_prior_m": {"min": 8.0, "max": 20.0},
+        "width_margin_m": 1.0,
+        "smoothing": {"seed": 25.0, "xy": 15.0, "z": 60.0, "width": 40.0, "kappa": 20.0},
+        "sessions": {"reference": {"year": 2024, "event": "Synthetic", "session": "Q"}},
+    }
+    data.update(overrides)
+    return TrackConfig.model_validate(data)

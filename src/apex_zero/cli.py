@@ -30,6 +30,7 @@ from apex_zero.config.paths import resolve_paths
 
 if TYPE_CHECKING:
     from apex_zero.data.cache import SessionKey
+    from apex_zero.track.asset import TrackAsset
 
 __all__ = [
     "CheckResult",
@@ -149,19 +150,25 @@ def track_build(
     event: str | None = typer.Option(None, help="Override the config's reference session."),
     session: str | None = typer.Option(None, help="Override the config's reference session."),
     fetch: bool = typer.Option(True, help="Fetch missing sessions (OpenF1) before building."),
+    fixture: str | None = typer.Option(
+        None, help="Build from a synthetic track instead: synthetic_ellipse, synthetic_figure8."
+    ),
+    seed: int = typer.Option(0, help="Random seed of the synthetic session (--fixture only)."),
 ) -> None:
     """Reconstruct a track and write asset.npz, meta.json and track.glb."""
     from apex_zero.config.track import SessionRef
     from apex_zero.errors import DataUnavailableError, TrackReconstructionError
-    from apex_zero.track.mesh import export_glb
     from apex_zero.track.reconstruct import (
         build_track,
         load_track_config,
         resolve_sessions,
-        track_dir,
     )
 
     paths = resolve_paths()
+    if fixture is not None:
+        asset = _build_fixture(fixture, name, seed)
+        _finish_track_build(asset, name)
+        return
     cfg = load_track_config(_track_config_path(name, config))
     if cfg.name != name:
         err_console.print(f"[red]config name {cfg.name!r} does not match --name {name!r}")
@@ -191,7 +198,43 @@ def track_build(
     except (DataUnavailableError, TrackReconstructionError) as exc:
         err_console.print(f"[red]track build failed:[/] {exc}")
         raise typer.Exit(code=1) from exc
-    out = track_dir(paths, name)
+    _finish_track_build(asset, name)
+
+
+def _build_fixture(fixture: str, name: str, seed: int) -> TrackAsset:
+    """Reconstruct a synthetic track (20 cars x 3 laps) entirely in memory."""
+    from apex_zero.errors import TrackReconstructionError
+    from apex_zero.track.reconstruct import reconstruct
+    from apex_zero.track.synthetic import (
+        DEFAULT_DRIVERS,
+        FIXTURES,
+        lap_points,
+        make_session,
+        synthetic_config,
+    )
+    from apex_zero.utils.seeding import make_rng
+
+    if fixture not in FIXTURES:
+        err_console.print(f"[red]unknown fixture {fixture!r}; use one of {', '.join(FIXTURES)}")
+        raise typer.Exit(code=1)
+    track = FIXTURES[fixture]()
+    session = make_session(track, make_rng(seed), drivers=DEFAULT_DRIVERS, n_laps=3)
+    source = f"synthetic/{fixture}/seed{seed}"
+    try:
+        return reconstruct(
+            synthetic_config(track, name=name), lap_points(session), [source], [source]
+        )
+    except (TrackReconstructionError, ValueError) as exc:
+        err_console.print(f"[red]track build failed:[/] {exc}")
+        raise typer.Exit(code=1) from exc
+
+
+def _finish_track_build(asset: TrackAsset, name: str) -> None:
+    """Save asset and glTF, print the acceptance checks, exit 1 if one fails."""
+    from apex_zero.track.mesh import export_glb
+    from apex_zero.track.reconstruct import track_dir
+
+    out = track_dir(resolve_paths(), name)
     asset.save(out)
     export_glb(asset, out / "track.glb")
     r = asset.report
@@ -216,8 +259,18 @@ def track_build(
     table.add_row(
         "width source",
         str(r["width_source"]),
-        "[yellow]assumed" if r["width_source"] != "observed" else "observed",
+        f"[yellow]{100 * float(r.get('width_assumed_frac') or 0.0):.1f} % assumed"
+        if "config_nominal" in str(r["width_source"])
+        else "measured",
     )
+    if r.get("registration_scale") is not None:
+        table.add_row(
+            "edges registration",
+            f"scale {float(r['registration_scale'] or 0):.5f}, "
+            f"RMS {float(r['registration_rms_m'] or 0):.2f} m, "
+            f"{100 * float(r['edges_matched_frac'] or 0):.1f} % matched",
+            "",
+        )
     table.add_row("bank source", str(r["bank_source"]), "")
     table.add_row("build time", f"{r['build_seconds']:.1f} s", "")
     console.print(table)
