@@ -10,7 +10,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-__all__ = ["CornerName", "SessionRef", "Smoothing", "TrackConfig", "TrackSessions", "WidthPrior"]
+__all__ = [
+    "CornerName",
+    "EdgeSource",
+    "SessionRef",
+    "Smoothing",
+    "TrackConfig",
+    "TrackSessions",
+    "WidthPrior",
+]
 
 
 class _Frozen(BaseModel):
@@ -72,6 +80,19 @@ class CornerName(_Frozen):
     s_end: float
 
 
+class EdgeSource(_Frozen):
+    """External measured track edges (ADR 0004)."""
+
+    source: Literal["tumftm"] = "tumftm"
+    track: str = Field(description="file name in the source, e.g. 'Suzuka'")
+    max_outside_m: float = Field(
+        default=3.0,
+        ge=0,
+        description="how far beyond an external edge our line may lie and still count as the "
+        "same layout (F1 cars use kerbs the measured asphalt edge excludes)",
+    )
+
+
 class TrackConfig(_Frozen):
     """Reconstruction config of one circuit."""
 
@@ -97,6 +118,9 @@ class TrackConfig(_Frozen):
         default=2.0,
         ge=0,
         description="median per-bin lateral spread below which widths are not observable",
+    )
+    edges: EdgeSource | None = Field(
+        default=None, description="external measured edges; used where the layout matches"
     )
     nominal_width_m: float | None = Field(
         None,

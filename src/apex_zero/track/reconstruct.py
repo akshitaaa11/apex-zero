@@ -42,6 +42,7 @@ from apex_zero.track.centerline import (
     refine_line,
     seed_line,
 )
+from apex_zero.track.edges import ExternalTrack, register_edges
 from apex_zero.track.elevation import estimate_bank, fit_elevation
 from apex_zero.track.frenet import RefLine, frenet_to_world, interp_periodic, world_to_frenet
 from apex_zero.track.width import estimate_width
@@ -50,6 +51,7 @@ from apex_zero.utils.logging import get_logger
 __all__ = [
     "build_track",
     "heading_curvature",
+    "load_external_edges",
     "load_laps",
     "load_track_config",
     "reconstruct",
@@ -175,8 +177,13 @@ def reconstruct(
     laps: Sequence[LapPoints],
     source_sessions: Sequence[str],
     input_hashes: Sequence[str] = (),
+    external: ExternalTrack | None = None,
 ) -> TrackAsset:
     """Reconstruct a track from accurate laps (see module docstring).
+
+    ``external`` (from ``config.edges``) supplies measured edges, used where the layout
+    matches; elsewhere widths come from the cars' spread if observable, else from
+    ``nominal_width_m`` (recorded as assumed).
 
     Raises:
         TrackReconstructionError: Too few laps or samples, or a degenerate result.
@@ -241,26 +248,73 @@ def reconstruct(
         recentre=False,
     )
     spread = float(np.median(width.bin_hi - width.bin_lo))
-    width_source = "observed"
-    w_left, w_right = width.w_left, width.w_right
-    if spread < config.min_observed_spread_m:
-        if config.nominal_width_m is None:
-            raise TrackReconstructionError(
-                f"median lateral spread of the cars is {spread:.2f} m (< "
-                f"{config.min_observed_spread_m} m): the positions look map-matched to one "
-                "reference line, so the track width is not observable. Set nominal_width_m "
-                "in the track config (it is recorded as an assumption)."
+    observable = spread >= config.min_observed_spread_m
+    edge_report: dict[str, JSONScalar] = {}
+    matched = np.zeros(len(line.s), dtype=bool)
+    ext_edges = None
+    if external is not None:
+        allowance = config.edges.max_outside_m if config.edges is not None else 3.0
+        ext_edges = register_edges(
+            line, external.xy, external.w_left, external.w_right, max_outside_m=allowance
+        )
+        matched = ext_edges.matched
+        reg = ext_edges.registration
+        edge_report = {
+            "edges_source": external.source,
+            "edges_sha256": external.sha256,
+            "edges_matched_frac": float(matched.mean()),
+            "edges_line_outside_frac": float(ext_edges.outside.mean()),
+            "registration_scale": reg.scale,
+            "registration_rotation_deg": reg.rotation_deg,
+            "registration_mirrored": reg.mirrored,
+            "registration_rms_m": reg.rms_m,
+            "registration_p95_m": reg.p95_m,
+            "line_to_edges_centre_length_ratio": reg.length_ratio,
+            "line_offset_from_edges_centre_p95_m": float(
+                np.percentile(np.abs(ext_edges.offset_n[matched]), 95)
             )
-        w_left = w_right = np.full(len(line.s), config.nominal_width_m / 2)
-        width_source = "config_nominal"
+            if matched.any()
+            else None,
+        }
+    if observable:
+        base_source = "observed"
+        w_left, w_right = width.w_left.copy(), width.w_right.copy()
+    elif config.nominal_width_m is not None:
+        base_source = "config_nominal"
+        w_left = np.full(len(line.s), config.nominal_width_m / 2)
+        w_right = w_left.copy()
+    elif ext_edges is not None and matched.all():
+        base_source = ""
+        w_left, w_right = ext_edges.w_left.copy(), ext_edges.w_right.copy()
+    else:
+        where = "where the external edges do not match" if ext_edges is not None else ""
+        raise TrackReconstructionError(
+            f"median lateral spread of the cars is {spread:.2f} m (< "
+            f"{config.min_observed_spread_m} m): the positions look map-matched to one "
+            f"reference line, so the track width is not observable {where}. Configure "
+            "edges (measured) or nominal_width_m (recorded as an assumption)."
+        )
+    if ext_edges is not None:
+        w_left[matched] = ext_edges.w_left[matched]
+        w_right[matched] = ext_edges.w_right[matched]
+        sources = ["tumftm"] if matched.any() else []
+        if not matched.all():
+            sources.append(base_source)
+        width_source = "+".join(sources)
+    else:
+        width_source = base_source
+    if base_source == "config_nominal" and not matched.all():
         log.warning(
-            "width_not_observable", lateral_spread_m=spread, nominal_width_m=config.nominal_width_m
+            "width_assumed",
+            lateral_spread_m=spread,
+            nominal_width_m=config.nominal_width_m,
+            assumed_frac=float(1 - matched.mean()),
         )
     elev = fit_elevation(
         line.s, line.xyz[:, 2], line.length, s_all, h_all, bin_m=config.bin_m, ell_z_m=sm.z
     )
     bank_source = "disabled"
-    if config.estimate_bank and spread < config.min_observed_spread_m:
+    if config.estimate_bank and not observable:
         bank = np.zeros(len(line.s))
         bank_source = "not_observable"
     elif config.estimate_bank:
@@ -321,7 +375,9 @@ def reconstruct(
         "max_abs_bank_deg": float(np.rad2deg(np.abs(bank).max())),
         "lateral_spread_median_m": spread,
         "width_source": width_source,
+        "width_assumed_frac": float(1 - matched.mean()) if base_source == "config_nominal" else 0.0,
         "bank_source": bank_source,
+        **edge_report,
         "build_seconds": time.perf_counter() - t0,
     }
     log.info(
@@ -358,4 +414,23 @@ def build_track(
     paths = resolve_paths() if paths is None else paths
     keys = list(sessions) if sessions is not None else resolve_sessions(paths, config.sessions.all)
     laps, hashes = load_laps(paths, keys)
-    return reconstruct(config, laps, [str(k) for k in keys], hashes)
+    external = load_external_edges(config, paths)
+    if external is not None:
+        hashes = [*hashes, f"edges:{external.sha256}"]
+    return reconstruct(config, laps, [str(k) for k in keys], hashes, external)
+
+
+def load_external_edges(config: TrackConfig, paths: Paths) -> ExternalTrack | None:
+    """The config's external edges (downloaded once into ``APEX_CACHE_DIR``), or ``None``."""
+    if config.edges is None:
+        return None
+    from apex_zero.data.tumftm import TUMFTM_ATTRIBUTION, fetch_tumftm_track
+
+    tum = fetch_tumftm_track(config.edges.track, paths.cache_dir)
+    return ExternalTrack(
+        xy=tum.xy,
+        w_left=tum.w_left,
+        w_right=tum.w_right,
+        source=f"{tum.url} ({TUMFTM_ATTRIBUTION})",
+        sha256=tum.sha256,
+    )

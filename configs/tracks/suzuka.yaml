@@ -18,11 +18,14 @@ window_m: 50.0
 estimate_bank: true
 recentre: true
 # F1 position data (OpenF1 and FastF1 relay the same feed) is map-matched onto one reference
-# line: across 74 laps of 20 drivers the lateral spread is ~0.25 m, so width and banking are
-# not observable from it (docs/data.md). ASSUMPTION, not a measurement: 12 m is the FIA minimum
-# width for new Grade 1 circuits, used until a measured width (e.g. from survey or imagery) is
-# available. Recorded in the asset report as width_source: config_nominal.
+# line (lateral spread ~0.2 m), so width and banking are not observable from it (ADR 0003).
+# Widths come from the TUMFTM racetrack-database (measured from satellite imagery; ADR 0004),
+# registered to our line and used wherever the layout matches.
+edges: {source: tumftm, track: Suzuka, max_outside_m: 3.0}
 min_observed_spread_m: 2.0
+# Fallback only where the external edges do not match the layout. ASSUMPTION, not a
+# measurement: 12 m is the FIA minimum width for new Grade 1 circuits. Recorded in the asset
+# report as width_source "...+config_nominal" with width_assumed_frac.
 nominal_width_m: 12.0
 sessions:
   reference: {year: 2024, event: Japan, session: Q, source: openf1}
