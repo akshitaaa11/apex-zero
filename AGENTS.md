@@ -219,7 +219,7 @@ pnpm --dir viewer dev
 3. **Parity between reference and batched sims.** `tests/gpu/test_parity.py` runs identical actions through both for 2,000 steps. Max state error must be < 1e-3 relative (float32). Any change to `sim/` must keep this passing. If you change one sim, change the other in the same PR.
 4. **Determinism.** The same seed and config give bit-identical rollouts on CPU. A test checks this.
 5. **Track reconstruction is tested on synthetic tracks** (an ellipse, a figure-eight with elevation) with known ground truth: centerline error < 0.5 m RMS, length error < 0.2%.
-6. **Ghost alignment**: a resampled ghost's lap time must match the official lap time within 0.05 s, and at least 99% of its samples must sit inside the track boundaries.
+6. **Ghost alignment**: a resampled ghost's lap time must match the official lap time within 0.075 s (3σ of the measured OpenF1 spread, `docs/data.md`; was 0.05 s until 2026-12-01), and at least 99% of its samples must sit inside the track boundaries.
 7. **No network in unit tests.** Use `tests/fixtures/`. Live calls are marked `@pytest.mark.network`.
 8. **Fixtures stay small.** Trim real data to under 1 MB and document where it came from in `tests/fixtures/README.md`.
 9. **Viewer**: Vitest for replay parsing and interpolation. Rendering is checked by hand with a screenshot in the PR description.

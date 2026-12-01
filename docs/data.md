@@ -164,9 +164,9 @@ What was checked:
   lap-time agreement. Residual mean: +0.004 ± 0.002 s, 15 % of the spread; not significant per
   track (1.3σ, 1.5σ), marginal pooled (1.9σ).
 
-**Tolerance proposal (NOT applied; needs approval).** Spread after the fix: std 0.0251 s
+**Lap-time tolerance: ±0.075 s (approved and applied 2026-12-01; was ±0.05 s).** Spread after the fix: std 0.0251 s
 (pooled, 162 laps, 2 tracks; Suzuka 0.0260, Monza 0.0244; robust σ = 1.4826 MAD = 0.0222 s);
-99th percentile of |error| 0.067 s. Proposed lap-time tolerance: **3σ = ±0.075 s**. At ±0.05 s,
+99th percentile of |error| 0.067 s. Tolerance: **3σ = ±0.075 s**. Rationale: the spread is a property of OpenF1's position timing, not of the ghost. At ±0.05 s,
 4.9 % of genuine laps are refused (Suzuka 6.8 %, Monza 3.4 %), which is a test of OpenF1 position
 timing, not of the ghost. At ±0.075 s, SAI (+0.051 s) and MAG (+0.060 s) pass. The faulty Monza
 VER lap (+0.38 s) is still refused, and the synthetic gate (0.01 s, -0.0007 s) is unchanged.

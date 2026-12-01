@@ -16,9 +16,11 @@ Out-of-scope issues spotted while working on a task. Each entry: what, where, an
   Track limit = measured edge + half car width; kerb allowances only from per-corner config.
 - (Phase 3) Ghosts are 2023+ only (ADR 0005); pre-2023 official times are text only
   (`apex data results`).
-- (Phase 3, open) 2024 Suzuka Q at ±0.05 s: SAI's fastest lap (8) is refused at +0.051 s and
-  MAG's at +0.060 s (fusion scale 2 s). The measured spread (σ = 0.025 s, 162 laps) makes ±0.05 s
-  a 2σ cut; a 3σ tolerance (±0.075 s) is proposed in `docs/data.md`, awaiting approval.
+- (Phase 3, done 2026-12-01) Lap-time tolerance set to ±0.075 s (3σ, `docs/data.md`); SAI
+  (+0.051 s) and MAG (+0.060 s) now pass.
+- (Phase 3, open) Test whether a 0.5 s position-clock fault is caught by the 5 m ghost-vs-positions
+  check. Only a 1 s fault over 4 s is tested (6.06 m vs 5 m, a thin margin); a 0.5 s fault may
+  pass unnoticed.
 - (Phase 3, open) Residual lap-time bias +0.004 ± 0.002 s (pooled). Part of the fusion bias comes
   from the track-position-dependent ratio k(s) of reference-line to speed-integrated distance
   (`docs/data.md`); a k(s)-weighted speed helps only for stiff corrections. Monza VER lap 5:

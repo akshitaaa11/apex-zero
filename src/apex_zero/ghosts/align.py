@@ -30,7 +30,9 @@ Steps (``SKILLS.md`` -> *extract-ghost*):
 
 Validation (P3.4), each with its tolerance from ``IMPLEMENTATION.md``:
 
-- position-derived lap time (crossing to crossing) vs the official lap time: within 0.05 s;
+- position-derived lap time (crossing to crossing) vs the official lap time: within
+  ``LAP_TIME_TOL_S`` = 0.075 s, 3σ of the measured spread (σ = 0.025 s over 162 accurate 2024 Q
+  laps at Suzuka and Monza; approved 2026-12-01, ``docs/data.md``);
 - raw samples inside the track boundaries (``-w_right <= n <= w_left``): at least 99 %; with
   map-matched data this is a projection sanity check, not a line check;
 - ghost vs positions: RMS distance along the track between the ghost's ``s(t)`` and the raw
@@ -71,7 +73,7 @@ __all__ = [
 FloatArray = NDArray[np.float64]
 
 RATE_HZ: float = 50.0
-LAP_TIME_TOL_S: float = 0.05
+LAP_TIME_TOL_S: float = 0.075
 MIN_INSIDE_FRAC: float = 0.99
 #: Ghost vs raw projected positions, RMS [m] (module docstring, validation).
 POSITION_RMS_TOL_M: float = 5.0

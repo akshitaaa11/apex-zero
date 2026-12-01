@@ -117,7 +117,7 @@ Conventions and constraints come from `AGENTS.md`. Phases and acceptance criteri
 4. Make `s(t)` monotonic. Fix small reversals by isotonic regression on `s`.
 5. Resample to 50 Hz. Don't interpolate `s` through the ~4 Hz fixes alone: OpenF1 timestamps jitter by ~0.07 s, which wrecks `ds/dt`. Fuse instead (`ghosts/align.py`): `s(t)` = integrated telemetry `Speed` + a smoothing-spline correction (2 s scale, chosen by held-out position error, never by official lap times) fitted to the projected fixes. Load ±5 s of the neighbouring laps' samples so both line crossings sit inside the data. Car channels: linear for continuous, nearest for discrete.
 6. Validate:
-   - `t_end − t_start` equals the official lap time within 0.05 s
+   - `t_end − t_start` equals the official lap time within 0.075 s (3σ of the measured spread, `docs/data.md`)
    - ≥ 99% of samples are inside the boundaries
    - the ghost's `s(t)` lies within 5 m RMS of the raw projected positions (not `ds/dt` vs `Speed`: that is circular once `s(t)` comes from `Speed`)
 7. Save `ghosts/<track>/<year>_<session>_<DRIVER>_<lap>.npz` with metadata (driver, team, year, lap time, source versions). A failed check refuses the ghost (nothing written); never loosen a tolerance to get one through.

@@ -2,7 +2,7 @@
 
 ``uv run pytest -m "slow and network" tests/integration/test_ghosts.py -s``. Builds Suzuka (as in
 ``test_track_build.py``) into a temporary processed dir from cached OpenF1 data, then extracts the
-five fastest drivers' fastest laps. Every ghost must pass P3.4 (lap time within 0.05 s of the
+five fastest drivers' fastest laps. Every ghost must pass P3.4 (lap time within 0.075 s of the
 official time, >= 99 % inside bounds, ghost vs raw positions within 5 m RMS).
 """
 

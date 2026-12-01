@@ -71,8 +71,8 @@ def test_crossing() -> None:
 def test_check_messages() -> None:
     ok = AlignmentChecks(0.01, 1.0, 3.1)
     assert ok.failures == []
-    bad = AlignmentChecks(-0.06, 0.95, 7.5)
+    bad = AlignmentChecks(-0.09, 0.95, 7.5)
     msgs = " ".join(bad.failures)
-    assert "-0.060 s" in msgs and "95.0%" in msgs and "7.50 m" in msgs
+    assert "-0.090 s" in msgs and "±0.075 s" in msgs and "95.0%" in msgs and "7.50 m" in msgs
     assert AlignmentChecks(0.0, 1.0, float("nan")).failures  # NaN never passes
     assert check_alignment.__doc__
