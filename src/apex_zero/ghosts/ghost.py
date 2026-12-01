@@ -1,4 +1,4 @@
-"""``Ghost``: a real driver lap resampled to 50 Hz along a track (P3.1). Format version 1.
+"""``Ghost``: a real driver lap resampled to 50 Hz along a track (P3.1). Format version 2.
 
 A ghost has **progress, not a line** (ADR 0003): ``s(t)`` along the track's reference line plus
 the car channels. ``x, y, z`` are the reference line's position at ``s`` (for drawing), not the
@@ -38,7 +38,7 @@ __all__ = [
     "list_ghosts",
 ]
 
-GHOST_VERSION: int = 1
+GHOST_VERSION: int = 2
 CHANNELS: tuple[str, ...] = (
     "t",
     "s",
@@ -98,10 +98,9 @@ class GhostMeta(BaseModel):
     # validation (P3.4)
     lap_time_error_s: float
     inside_frac: float
-    speed_rel_rms: float
+    position_rms_m: float
     max_backward_m: float
     fusion_ell_s: float
-    fusion_residual_rms_m: float
     lateral_residual_rms_m: float
     npz_sha256: str = ""
 

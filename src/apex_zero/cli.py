@@ -429,7 +429,7 @@ def ghost_extract(
         raise typer.Exit(code=1)
     target = parse_lap_time(lap_time) if lap_time else None
     table = Table(title=f"ghosts {meta.year} {meta.event_name} {meta.session} on {track}")
-    for col in ("ghost", "official", "ghost lap", "error", "inside", "ds/dt vs speed", "result"):
+    for col in ("ghost", "official", "ghost lap", "error", "inside", "vs positions", "result"):
         table.add_column(col)
     failed = 0
     for d in drivers:
@@ -447,7 +447,7 @@ def ghost_extract(
             f"{m.lap_time_s:.3f}",
             f"{m.lap_time_error_s:+.3f} s",
             f"{100 * m.inside_frac:.1f} %",
-            f"{100 * m.speed_rel_rms:.1f} %",
+            f"{m.position_rms_m:.2f} m",
             "[green]saved",
         )
     console.print(table)

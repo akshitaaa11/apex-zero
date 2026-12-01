@@ -61,12 +61,11 @@ def test_real_lap_alignment(real_lap: dict[str, Any]) -> None:
     )
     al = align_lap(asset, lp, car["SessionTime"].to_numpy(), car["Speed"].to_numpy())
     speed = merge_car(car, al.t + al.t0_session)["speed"]
-    checks = check_alignment(al, float(lap["lap_duration"]), np.asarray(speed, dtype=float))
+    checks = check_alignment(al, float(lap["lap_duration"]))
     print(
         f"real fixture: ghost {al.lap_time_s:.3f} s vs official {lap['lap_duration']} s "
-        f"({checks.lap_time_error_s:+.3f}), ds/dt RMS {checks.speed_rel_rms:.2%}, "
-        f"fusion residual {al.fusion_residual_rms_m:.2f} m"
+        f"({checks.lap_time_error_s:+.3f}), ghost vs positions {al.position_rms_m:.2f} m"
     )
     assert checks.failures == []
-    assert al.fusion_residual_rms_m < 6.0  # ~4 m of timestamp jitter, see align.py
+    assert al.position_rms_m < 5.0  # ~3 m of timestamp jitter, see align.py
     assert al.ds_dt.max() * 3.6 == pytest.approx(speed.max() * 3.6, abs=10.0)  # ~325 km/h

@@ -204,7 +204,7 @@ def extract_ghost(
     )
     ch = merge_car(car, al.t + al.t0_session)
     official = float(row["LapTime"])
-    checks = check_alignment(al, official, np.asarray(ch["speed"], dtype=np.float64))
+    checks = check_alignment(al, official)
     gid = ghost_id(key.year, key.session, drv, n_lap)
     if checks.failures:
         raise GhostAlignmentError(f"{gid} failed validation: " + "; ".join(checks.failures))
@@ -234,10 +234,9 @@ def extract_ghost(
         rate_hz=RATE_HZ,
         lap_time_error_s=checks.lap_time_error_s,
         inside_frac=checks.inside_frac,
-        speed_rel_rms=checks.speed_rel_rms,
+        position_rms_m=checks.position_rms_m,
         max_backward_m=al.backward_m,
         fusion_ell_s=FUSION_ELL_S,
-        fusion_residual_rms_m=al.fusion_residual_rms_m,
         lateral_residual_rms_m=float(np.sqrt(np.mean(al.sample_n**2))),
     )
     return Ghost(

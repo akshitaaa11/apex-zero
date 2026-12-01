@@ -17,9 +17,13 @@ Steps (``SKILLS.md`` -> *extract-ghost*):
    Instead ``s(t) = S_v(t) + c(t)``: ``S_v`` is the integral of the telemetry speed (short-term
    shape; it matches position distance to 0.1-0.3 % over a lap) and ``c`` a smoothing spline of
    the position residuals ``s_i - S_v(t_i)`` with time scale ``FUSION_ELL_S`` (slow drift and
-   absolute anchoring). Over the same 20 laps the lap-time error RMS is 0.026 s at 2-3 s (a
-   plateau; 0.034 s at 1 s, 0.033-0.037 s at 5-8 s); 3 s is used. The scale was chosen on the
-   whole field's RMS, never per lap.
+   absolute anchoring). ``FUSION_ELL_S`` = 2 s is chosen **without official lap times**: it
+   minimises the 5-fold held-out position error (predicting left-out position samples) over
+   every accurate 2024 Q lap at Suzuka (74) and Monza (89); both tracks give 2.0 s (Suzuka
+   3.38 m, Monza 3.67 m; 1 s: 3.47/3.76 m, 3 s: 3.43/3.71 m). An earlier choice of 3 s, made on
+   lap-time agreement, carried a +0.009 s lap-time bias: the stiffer the correction, the more
+   the crossings follow the speed integral, whose distance runs up to ±2 % off the reference
+   line locally (``docs/data.md``).
 4. **Crossings** of ``s = 0`` and ``s = L`` on the fused ``s(t)`` (200 Hz grid, linear), so the
    lap's start and end need not fall on a sample. Ghost time is ``t = 0`` at the first.
 5. **Resample** ``s(t)`` to 50 Hz. Car channels are merged by ``extract.py``.
@@ -29,10 +33,13 @@ Validation (P3.4), each with its tolerance from ``IMPLEMENTATION.md``:
 - position-derived lap time (crossing to crossing) vs the official lap time: within 0.05 s;
 - raw samples inside the track boundaries (``-w_right <= n <= w_left``): at least 99 %; with
   map-matched data this is a projection sanity check, not a line check;
-- ``ds/dt`` vs telemetry speed: relative RMS within 5 % (``sqrt(mean((ds/dt - v)^2)) /
-  mean(v)``). With fusion ``ds/dt - v = c'(t)``, so this measures how hard the positions pull
-  on the speed integral, i.e. whether the two channels agree. ``ds/dt`` is speed along the
-  reference line, ~0.5 % shorter than the measured centerline (``docs/data.md``).
+- ghost vs positions: RMS distance along the track between the ghost's ``s(t)`` and the raw
+  projected positions of the lap, within ``POSITION_RMS_TOL_M``. (A ``ds/dt`` vs ``Speed`` check
+  would be circular, since ``s(t)`` is built from ``Speed``.) Over the 163 accurate 2024 Q laps
+  at Suzuka and Monza it is 2.68-3.99 m (median 3.12 m, 99th percentile 3.75 m, Q3 + 3 IQR
+  3.93 m): the floor is OpenF1's timestamp jitter (~0.07 s at 50-90 m/s). The limit, 5 m, sits
+  above every observed lap with margin; a lap beyond it has positions the speed trace cannot
+  explain (a projection jump, a data gap, a clock fault).
 """
 
 from __future__ import annotations
@@ -52,7 +59,7 @@ __all__ = [
     "LAP_TIME_TOL_S",
     "MIN_INSIDE_FRAC",
     "RATE_HZ",
-    "SPEED_RMS_TOL",
+    "POSITION_RMS_TOL_M",
     "Alignment",
     "AlignmentChecks",
     "align_lap",
@@ -66,9 +73,10 @@ FloatArray = NDArray[np.float64]
 RATE_HZ: float = 50.0
 LAP_TIME_TOL_S: float = 0.05
 MIN_INSIDE_FRAC: float = 0.99
-SPEED_RMS_TOL: float = 0.05
+#: Ghost vs raw projected positions, RMS [m] (module docstring, validation).
+POSITION_RMS_TOL_M: float = 5.0
 #: Fusion time scale [s] (module docstring, step 3).
-FUSION_ELL_S: float = 3.0
+FUSION_ELL_S: float = 2.0
 _DENSE_HZ: float = 200.0
 
 
@@ -108,7 +116,8 @@ class Alignment:
         sample_t: ``(M,)`` raw sample times relative to ``t0_session`` [s].
         sample_s: ``(M,)`` raw samples' monotone, unwrapped ``s`` [m].
         sample_n: ``(M,)`` raw samples' lateral offset (diagnostic only) [m].
-        fusion_residual_rms_m: RMS of the raw ``s`` minus the fused ``s(t)`` at the samples [m].
+        position_rms_m: RMS of the lap's raw ``s`` minus the ghost's ``s(t)`` at the sample
+            times, in-lap samples only [m].
         inside_frac: Fraction of in-lap raw samples inside the boundaries.
         backward_m: Largest correction made by the isotonic fit [m].
     """
@@ -121,7 +130,7 @@ class Alignment:
     sample_t: FloatArray
     sample_s: FloatArray
     sample_n: FloatArray
-    fusion_residual_rms_m: float
+    position_rms_m: float
     inside_frac: float
     backward_m: float
 
@@ -240,9 +249,9 @@ def align_lap(
     s_grid[0], s_grid[-1] = 0.0, length
     v_grid = np.interp(rel + t0, grid, v_f)
 
-    fused_at_samples = np.interp(t, grid, s_f, left=np.nan, right=np.nan)
-    fres = s_mono - fused_at_samples
     inside_sel = (t >= t0) & (t <= t1)
+    ghost_at = np.interp(t[inside_sel] - t0, rel, s_grid)
+    pos_rms = float(np.sqrt(np.mean((s_mono[inside_sel] - ghost_at) ** 2)))
     s_in = np.mod(s_mono[inside_sel], length)
     wl = asset.at("w_left", s_in)
     wr = asset.at("w_right", s_in)
@@ -257,7 +266,7 @@ def align_lap(
         sample_t=t - t0,
         sample_s=s_mono,
         sample_n=n,
-        fusion_residual_rms_m=float(np.sqrt(np.nanmean(fres**2))),
+        position_rms_m=pos_rms,
         inside_frac=inside,
         backward_m=backward,
     )
@@ -269,7 +278,7 @@ class AlignmentChecks:
 
     lap_time_error_s: float
     inside_frac: float
-    speed_rel_rms: float
+    position_rms_m: float
 
     @property
     def failures(self) -> list[str]:
@@ -281,26 +290,22 @@ class AlignmentChecks:
             out.append(
                 f"{self.inside_frac:.1%} of samples inside bounds (min {MIN_INSIDE_FRAC:.0%})"
             )
-        if self.speed_rel_rms > SPEED_RMS_TOL:
-            out.append(f"ds/dt vs speed RMS {self.speed_rel_rms:.1%} (max {SPEED_RMS_TOL:.0%})")
+        if not self.position_rms_m <= POSITION_RMS_TOL_M:
+            out.append(
+                f"ghost vs positions RMS {self.position_rms_m:.2f} m (max {POSITION_RMS_TOL_M} m)"
+            )
         return out
 
 
-def check_alignment(
-    alignment: Alignment, official_lap_time_s: float, speed: FloatArray
-) -> AlignmentChecks:
+def check_alignment(alignment: Alignment, official_lap_time_s: float) -> AlignmentChecks:
     """Run the P3.4 checks.
 
     Args:
         alignment: Result of :func:`align_lap`.
         official_lap_time_s: Official lap time [s].
-        speed: ``(K,)`` telemetry speed on ``alignment.t`` [m/s].
     """
-    v_track = alignment.ds_dt
-    ok = np.isfinite(v_track) & np.isfinite(speed)
-    rms = float(np.sqrt(np.mean((v_track[ok] - speed[ok]) ** 2)) / np.mean(speed[ok]))
     return AlignmentChecks(
         lap_time_error_s=alignment.lap_time_s - official_lap_time_s,
         inside_frac=alignment.inside_frac,
-        speed_rel_rms=rms,
+        position_rms_m=alignment.position_rms_m,
     )

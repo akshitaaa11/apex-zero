@@ -3,7 +3,7 @@
 ``uv run pytest -m "slow and network" tests/integration/test_ghosts.py -s``. Builds Suzuka (as in
 ``test_track_build.py``) into a temporary processed dir from cached OpenF1 data, then extracts the
 five fastest drivers' fastest laps. Every ghost must pass P3.4 (lap time within 0.05 s of the
-official time, >= 99 % inside bounds, ds/dt vs speed within 5 % RMS).
+official time, >= 99 % inside bounds, ghost vs raw positions within 5 m RMS).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def test_suzuka_top5_ghosts_validate(tmp_path: Path) -> None:
             g = extract_ghost(paths, meta.key, asset, d)
             print(
                 f"{g.meta.id}: {g.meta.lap_time_error_s:+.3f} s, "
-                f"ds/dt RMS {g.meta.speed_rel_rms:.2%}"
+                f"vs positions {g.meta.position_rms_m:.2f} m"
             )
         except GhostAlignmentError as exc:
             print(f"{d}: {exc}")

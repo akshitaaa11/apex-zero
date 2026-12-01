@@ -11,7 +11,7 @@ import pytest
 
 from apex_zero.data import cache
 from apex_zero.errors import GhostAlignmentError
-from apex_zero.ghosts.align import RATE_HZ
+from apex_zero.ghosts.align import POSITION_RMS_TOL_M, RATE_HZ, align_lap, check_alignment
 from apex_zero.ghosts.extract import (
     extract_ghost,
     lap_with_context,
@@ -20,6 +20,7 @@ from apex_zero.ghosts.extract import (
     top_drivers,
 )
 from apex_zero.ghosts.ghost import GHOST_VERSION, Ghost, ghost_dir, list_ghosts
+from apex_zero.track.centerline import LapPoints
 from tests.unit.ghosts.conftest import GhostWorld
 
 DRIVER = "D03"
@@ -48,7 +49,7 @@ def test_synthetic_ghost_follows_true_progress(world: GhostWorld, ghost: Ghost) 
     # the asset is a reconstruction (its length differs from the truth by ~0.1 %)
     s_true *= world.asset.length / sess.track.length_m
     assert np.sqrt(np.mean((ghost.s - s_true) ** 2)) < 1.0
-    assert ghost.meta.speed_rel_rms < 0.02
+    assert ghost.meta.position_rms_m < 2.0
 
 
 def test_ghost_structure(world: GhostWorld, ghost: Ghost) -> None:
@@ -183,3 +184,28 @@ def test_context_and_missing_telemetry(world: GhostWorld) -> None:
         lap_with_context(world.paths, world.key, DRIVER, 9, 0.0, 1.0, "car")
     with pytest.raises(GhostAlignmentError, match="processed cache"):
         extract_ghost(world.paths, cache.SessionKey(2020, "x", "Q"), world.asset, DRIVER)
+
+
+def test_position_check_catches_a_clock_fault(world: GhostWorld) -> None:
+    """The ghost-vs-positions check is independent of speed: a 1 s position clock jump over
+    a few seconds of the lap is refused, while speed is untouched."""
+    laps = pd.read_parquet(cache.laps_path(world.paths, world.key))
+    row = select_lap(laps, DRIVER, 2)
+    t0, t1 = float(row["LapStartTime"]), float(row["LapEndTime"])
+    pos, _ = lap_with_context(world.paths, world.key, DRIVER, 2, t0, t1, "pos")
+    car, _ = lap_with_context(world.paths, world.key, DRIVER, 2, t0, t1, "car")
+    t = pos["SessionTime"].to_numpy(dtype=np.float64).copy()
+    xyz = pos[["X", "Y", "Z"]].to_numpy(dtype=np.float64)
+    ct, cv = car["SessionTime"].to_numpy(dtype=np.float64), car["Speed"].to_numpy(dtype=np.float64)
+
+    def rms(times: np.ndarray) -> float:
+        al = align_lap(world.asset, LapPoints("x", times, xyz, t0, t1), ct, cv)
+        return check_alignment(al, float(row["LapTime"])).position_rms_m
+
+    clean = rms(t)
+    mid = (t > t0 + 0.4 * (t1 - t0)) & (t < t0 + 0.4 * (t1 - t0) + 4.0)
+    t[mid] += 1.0  # positions in this block carry timestamps 1 s late
+    order_ok = np.all(np.diff(t) > 0)
+    faulty = rms(t if order_ok else np.sort(t))
+    print(f"ghost vs positions: clean {clean:.2f} m, clock fault {faulty:.2f} m")
+    assert clean < POSITION_RMS_TOL_M < faulty
