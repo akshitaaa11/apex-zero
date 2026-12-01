@@ -37,6 +37,14 @@ asset_sha256`). `report` holds the build's validation results, including `width_
 `bank_source` (ADR 0003). `track.glb` (glTF 2.0, y-up) sits next to them. `TrackAsset.load`
 refuses another version or a checksum mismatch.
 
+## Ghost v2 (Phase 3 rework, 2026-12-01)
+
+`GHOST_VERSION = 2`. `GhostMeta`: `speed_rel_rms` (`ds/dt` vs `Speed`, circular once progress is
+built from speed) and `fusion_residual_rms_m` are replaced by `position_rms_m` (RMS of the raw
+in-lap positions minus the ghost's `s(t)`, limit 5 m). The fusion scale (`fusion_ell_s`) is now
+2 s. Migration: v1 ghosts are ignored by `apex ghost ls` and refused by `Ghost.load`; re-run
+`apex ghost extract`.
+
 ## Ghost v1 (Phase 3, new format)
 
 `ghosts.ghost.GHOST_VERSION = 1`. New; nothing to migrate.

@@ -116,13 +116,65 @@ This was done with the OpenF1 line (the only telemetry source, ADR 0005).
 ## OpenF1 timestamp jitter (found in Phase 3)
 
 `location` samples (~4 Hz) carry timestamp jitter of about 0.07-0.08 s RMS against the true
-sampling instants (estimated during Phase 3 on the 2024 Suzuka Q laps). Interpolating `s(t)` through the fixes alone therefore gives a
-`ds/dt` that disagrees with `Speed` by ~27 % RMS, and lap times scatter by ~0.06 s RMS against the
-official times over the top 20. `ghosts/align.py` fuses instead: integrated `Speed` carries the
-short-term shape, and a smoothing-spline correction (3 s scale) of the position residuals carries
-the absolute progress. Over the top 20 this gives 0.026 s RMS lap-time error and ~1 % `ds/dt` RMS;
-the result is flat for correction scales of 2-3 s. Each lap file holds only one sample beyond the
-line, so extraction adds ±5 s from the neighbouring laps' files.
+sampling instants (estimated during Phase 3 on the 2024 Suzuka Q laps). Interpolating `s(t)`
+through the fixes alone therefore gives a `ds/dt` that disagrees with `Speed` by ~27 % RMS and
+noisy lap times (std 0.05 s). `ghosts/align.py` fuses instead: integrated `Speed` carries the
+short-term shape, and a smoothing-spline correction of the position residuals carries the
+absolute progress. Each lap file holds only one sample beyond the line, so extraction adds ±5 s
+from the neighbouring laps' files.
+
+**Correction time scale: 2 s, chosen without official lap times.** 5-fold held-out position
+error (left-out position samples, all accurate 2024 Q laps):
+
+| scale | 0.5 s | 1 s | 1.5 s | **2 s** | 2.5 s | 3 s | 5 s |
+|---|---|---|---|---|---|---|---|
+| Suzuka (74 laps) [m] | 3.77 | 3.47 | 3.40 | **3.38** | 3.40 | 3.43 | 3.58 |
+| Monza (89 laps) [m] | 4.09 | 3.76 | 3.68 | **3.67** | 3.68 | 3.71 | 3.84 |
+
+## Ghost lap-time bias (2026-12-01)
+
+Signed error = ghost lap time - official lap time, all accurate 2024 Q laps.
+
+| method | Suzuka (74) | Monza (88*) | pooled (162*) |
+|---|---|---|---|
+| positions only (0.5 s) | -0.0095 ± 0.0048 s | +0.0022 ± 0.0060 s | -0.0031 ± 0.0040 s |
+| fused, 3 s (Phase 3 as committed) | +0.0102 ± 0.0028 s | +0.0082 ± 0.0048 s | +0.0091 ± 0.0029 s |
+| **fused, 2 s (now)** | **+0.0038 ± 0.0030 s** | **+0.0039 ± 0.0026 s** | **+0.0038 ± 0.0020 s** |
+
+(mean ± standard error. *Monza VER lap 5 excluded: +0.38 s with every method, while its
+official sectors sum exactly to its lap time, so its position data is faulty. It is refused at
+any tolerance below 0.38 s. Positions-only Monza includes it.) Suzuka top 20: +0.0129 s mean,
+16/20 positive at 3 s; +0.0076 s mean (std 0.026 s), 12/20 positive at 2 s.
+
+What was checked:
+- **Speed quantisation.** `Speed` is whole km/h; adding +0.5 km/h changes nothing (0.0000 s):
+  a constant speed offset is a linear drift, which the correction absorbs exactly.
+- **`s = 0` placement.** Moving the crossing point by -100..+50 m changes the mean by <= 0.005 s.
+- **Crossing interpolation.** Linear on a 200 Hz grid: < 1 ms at 80 m/s.
+- **Car vs location clock offset.** The best offset by fusion residual is -0.1 s; applying it
+  moves the mean by 0.001 s.
+- **Context length.** Widening ±5 s to ±20 s moves the mean by 0.003 s.
+- **Cause found:** the bias grows with the correction scale (Suzuka: -0.010 s at 0.3 s, +0.004 at
+  2 s, +0.010 at 3 s, +0.026 at 10 s, +0.030 at 30 s). The ratio of reference-line distance to
+  speed-integrated distance, k(s), varies by ±1.8 % around Suzuka (200 m bins; the two halves of
+  the laps correlate at 0.94), with its largest swings just before the line (0.96, 1.05). A stiff
+  correction cannot follow that, so the crossings inherit it. Weighting speed by a held-out k(s)
+  removes about half of the stiff-limit bias (10 s: +0.026 to +0.011 s with 50 m bins) but nothing
+  at 2-3 s. Fix applied: the scale is now 2 s from held-out positions (above) instead of 3 s from
+  lap-time agreement. Residual mean: +0.004 ± 0.002 s, 15 % of the spread; not significant per
+  track (1.3σ, 1.5σ), marginal pooled (1.9σ).
+
+**Tolerance proposal (NOT applied; needs approval).** Spread after the fix: std 0.0251 s
+(pooled, 162 laps, 2 tracks; Suzuka 0.0260, Monza 0.0244; robust σ = 1.4826 MAD = 0.0222 s);
+99th percentile of |error| 0.067 s. Proposed lap-time tolerance: **3σ = ±0.075 s**. At ±0.05 s,
+4.9 % of genuine laps are refused (Suzuka 6.8 %, Monza 3.4 %), which is a test of OpenF1 position
+timing, not of the ghost. At ±0.075 s, SAI (+0.051 s) and MAG (+0.060 s) pass. The faulty Monza
+VER lap (+0.38 s) is still refused, and the synthetic gate (0.01 s, -0.0007 s) is unchanged.
+
+**Ghost vs positions check (replaces `ds/dt` vs `Speed`).** RMS of raw in-lap projected
+positions minus the ghost's `s(t)`: 2.68-3.99 m over the 163 laps (median 3.12 m, p99 3.75 m,
+Q3 + 3 IQR 3.93 m); the floor is the timestamp jitter. Limit: 5 m. A synthetic 1 s position-clock
+fault over 4 s of a lap gives 6.06 m (clean: 0.29 m).
 
 ## Track edges: TUMFTM racetrack-database
 

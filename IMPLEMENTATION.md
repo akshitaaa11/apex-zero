@@ -150,8 +150,8 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 **Tasks**
 - [x] **P3.1** `ghosts/ghost.py`: a `Ghost` dataclass with `t, s, x, y, z, speed, throttle, brake, gear, drs` at 50 Hz (no `n`: positions are map-matched, so a ghost has progress `s` but no line; `x, y, z` are the reference line's at `s`), plus meta (driver, team, year, session, lap number, official lap time, source versions, track build hash).
 - [x] **P3.2** `ghosts/extract.py`: lap selection (`fastest`, number, nearest lap time) and the merge of position and car data (interpolation rules from `SKILLS.md`).
-- [x] **P3.3** `ghosts/align.py`: windowed Frenet projection to `s` only (the lateral residual is a diagnostic, never stored as a line), monotone `s` (isotonic), exact start/finish crossing interpolation, and 50 Hz resampling. *Done differently:* plain PCHIP through the ~4 Hz fixes inherits OpenF1's timestamp jitter (~0.07 s RMS, `ds/dt` RMS 27 %), so `s(t)` is the integrated telemetry `Speed` plus a smooth (3 s) correction fitted to the projected fixes, with ±5 s of neighbouring-lap samples for the crossings (`docs/data.md`).
-- [x] **P3.4** Validation: lap time within 0.05 s, ≥ 99% inside bounds (a projection sanity check here, not a line check), and `ds/dt` against `Speed` RMS within 5%. Raise `GhostAlignmentError` with diagnostics if any check fails.
+- [x] **P3.3** `ghosts/align.py`: windowed Frenet projection to `s` only (the lateral residual is a diagnostic, never stored as a line), monotone `s` (isotonic), exact start/finish crossing interpolation, and 50 Hz resampling. *Done differently:* plain PCHIP through the ~4 Hz fixes inherits OpenF1's timestamp jitter (~0.07 s RMS, `ds/dt` RMS 27 %), so `s(t)` is the integrated telemetry `Speed` plus a smooth (2 s, chosen from held-out positions) correction fitted to the projected fixes, with ±5 s of neighbouring-lap samples for the crossings (`docs/data.md`).
+- [ ] **P3.4** Validation: lap time within 0.05 s, ≥ 99% inside bounds (a projection sanity check here, not a line check), and the ghost within 5 m RMS of the raw projected positions (replaces `ds/dt` against `Speed` within 5%, which is circular once `s(t)` is built from `Speed`; limit from data, `docs/data.md`). Raise `GhostAlignmentError` with diagnostics if any check fails.
 - [x] **P3.5** CLI: `apex ghost extract`, `apex ghost ls`, `apex ghost plot <id>` (speed, throttle and brake vs s).
 - [x] **P3.6** Tests on the synthetic session (known ground-truth lap) and the trimmed real fixture.
 
@@ -161,7 +161,7 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 - The top-5 ghosts pass validation.
 - A synthetic ghost reproduces its ground-truth lap time within 0.01 s.
 
-**Status (2026-11-28): gate partly met.** Synthetic: +0.0000 s (met). 2024 Suzuka Q top 5: VER +0.001 s, PER +0.012 s, NOR +0.037 s and ALO +0.009 s pass; **SAI's fastest lap is refused** (+0.054 s against ±0.05 s; `tests/integration/test_ghosts.py` fails on it). Field-wide, 18 of 20 fastest laps pass (MAG +0.053 s is the other). Not tuned around; see `docs/todo.md`.
+**Status (2026-12-01): Phase 3 NOT complete; gate not met.** Synthetic: -0.0007 s (met). 2024 Suzuka Q top 5 at the ±0.05 s tolerance: VER -0.008, PER +0.013, NOR +0.033, ALO -0.004 s pass; **SAI +0.051 s is refused** (`tests/integration/test_ghosts.py` fails on it). Top 20: 18 pass (MAG +0.060 s refused). A +0.009 s lap-time bias was traced to the fusion scale, which is now 2 s and chosen from held-out positions (residual bias +0.004 ± 0.002 s). A tolerance of ±0.075 s (3σ of the measured spread) is **proposed, not applied**; P3.4 stays open until it is decided (`docs/data.md`).
 
 ---
 
