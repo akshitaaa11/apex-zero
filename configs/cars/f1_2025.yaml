@@ -2,10 +2,12 @@
 # Every value is SI; min/max is the plausible range (Phase 5 calibration must stay inside it).
 # Sources: FIA Technical Regulations (dimensions, minimum mass), published estimates of
 # power and aero; anything else is an engineering guess and says so.
-schema_version: 1
+schema_version: 2
 era: 2025
 description: "F1 2025 car, qualifying trim (low fuel). Estimates; calibrate per track (Phase 5)."
 active_aero: false
+# DRS: rear-wing flap opens in the track's DRS zones (configs/tracks/<track>.yaml).
+drs: true
 params:
   # Regulation minimum 800 kg (raised from 798 kg) incl. driver, without fuel; ~7 kg of qualifying fuel.
   mass: {value: 807.0, min: 800.0, max: 830.0}
@@ -32,8 +34,12 @@ params:
   fz0: {value: 4000.0, min: 3000.0, max: 5000.0}
   # ~1.8x weight of downforce at 250 km/h.
   cl_a: {value: 4.8, min: 3.5, max: 6.0}
-  # Medium-downforce drag; with p_max gives ~340 km/h without DRS (DRS is not modelled).
+  # Medium-downforce drag; with p_max gives ~340 km/h with DRS closed.
   cd_a: {value: 1.35, min: 1.0, max: 1.7}
+  # DRS open: ~10-12 km/h more top speed is the commonly quoted gain, i.e. ~10 % less drag
+  # (v ~ CdA^(-1/3)). Only drag is reduced; the rear downforce lost with the flap open is not
+  # modelled (open only on straights, where grip is not limiting).
+  drs_cd_a_reduction: {value: 0.10, min: 0.05, max: 0.18}
   # Front share of downforce, behind the 45.5 % static weight share. With one tyre set on both
   # axles and load sensitivity, the rear axle (more load, lower mu) saturates first unless the
   # aero load sits further back: at 0.45 the car oversteers at every speed (understeer

@@ -39,6 +39,11 @@ static loads -> transfer -> tyre forces again), so the model has no algebraic lo
 lagged state. Not modelled: lateral load transfer (single track), the normal-load share of
 the centripetal force on a banked turn, pitch/heave dynamics, kerbs.
 
+**DRS** (2023-2025 cars): open where the track has a DRS zone and the pedal is not braking
+(``pedal >= 0``); open, ``cd_a`` drops by ``drs_cd_a_reduction`` (``aero.py``). Stateless: a
+car that brakes inside a zone and accelerates again reopens it (in reality it stays shut
+until the next zone; zones end at braking points, so the difference is small).
+
 **Accelerations reported** (``Aux.ax, ay``) are the specific forces of the tyres and aero,
 ``sum(F) / m`` in the body frame, as an accelerometer would read them (gravity excluded).
 """
@@ -46,6 +51,7 @@ the centripetal force on a banked turn, pitch/heave dynamics, kerbs.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -56,6 +62,7 @@ from apex_zero.sim.params import CarParams, G
 from apex_zero.sim.powertrain import drive_brake_demand
 from apex_zero.sim.tyre import axle_forces, slip_angles
 from apex_zero.track.asset import TrackAsset
+from apex_zero.track.drs import drs_mask
 
 __all__ = [
     "DELTA",
@@ -92,6 +99,7 @@ class TrackProfile:
         bank: ``(M,)`` bank angle [rad].
         w_left: ``(M,)`` distance to the left edge [m].
         w_right: ``(M,)`` distance to the right edge [m].
+        drs: ``(M,)`` inside a DRS zone (bool; all False if the track config has none).
         kappa_v: ``(M,)`` vertical curvature ``d atan(grade) / ds`` [1/m] (derived).
     """
 
@@ -101,6 +109,7 @@ class TrackProfile:
     bank: FloatArray
     w_left: FloatArray
     w_right: FloatArray
+    drs: NDArray[np.bool_] | None = None
     kappa_v: FloatArray = field(init=False)
     _rows: list[tuple[float, float, float, float, float, float]] = field(init=False, repr=False)
 
@@ -113,13 +122,21 @@ class TrackProfile:
         ds = self.length / m
         kv = (np.roll(theta, -1) - np.roll(theta, 1)) / (2.0 * ds)
         object.__setattr__(self, "kappa_v", kv)
+        drs = np.zeros(m, dtype=bool) if self.drs is None else np.asarray(self.drs, dtype=bool)
+        if drs.shape != (m,):
+            raise ValueError("TrackProfile.drs length differs from kappa")
+        object.__setattr__(self, "drs", drs)
         cols = (self.kappa, self.grade, self.bank, kv, self.w_left, self.w_right)
         object.__setattr__(self, "_rows", [tuple(float(c[i]) for c in cols) for i in range(m)])
 
     @classmethod
-    def from_asset(cls, asset: TrackAsset) -> TrackProfile:
-        """Channels of a reconstructed track (``s`` grid of the asset)."""
+    def from_asset(
+        cls, asset: TrackAsset, drs_zones: Sequence[tuple[float, float]] = ()
+    ) -> TrackProfile:
+        """Channels of a reconstructed track (``s`` grid of the asset) and its DRS zones
+        (``(start_m, end_m)`` from the track config)."""
         return cls(
+            drs=drs_mask(np.asarray(asset.s), list(drs_zones), asset.length),
             length=asset.length,
             kappa=np.array(asset.kappa),
             grade=np.array(asset.grade),
@@ -137,10 +154,12 @@ class TrackProfile:
         bank: float = 0.0,
         half_width: float = 6.0,
         ds: float = 1.0,
+        drs: bool = False,
     ) -> TrackProfile:
         """A track with constant channels (straight, circle, slope; for tests)."""
         m = max(int(round(length / ds)), 2)
         return cls(
+            drs=np.full(m, drs),
             length=length,
             kappa=np.full(m, kappa),
             grade=np.full(m, grade),
@@ -148,6 +167,12 @@ class TrackProfile:
             w_left=np.full(m, half_width),
             w_right=np.full(m, half_width),
         )
+
+    def drs_at(self, s: float) -> bool:
+        """Whether ``s`` lies in a DRS zone (grid cell of ``s``; zones are step functions)."""
+        assert self.drs is not None
+        m = len(self.drs)
+        return bool(self.drs[int((s % self.length) / self.length * m) % m])
 
     def lookup(self, s: float) -> tuple[float, float, float, float, float, float]:
         """``(kappa, grade, bank, kappa_v, w_left, w_right)`` at ``s`` (linear, periodic)."""
@@ -178,6 +203,7 @@ class Aux:
         slip_r: Rear slip angle [rad].
         fz_f: Front axle normal load [N].
         fz_r: Rear axle normal load [N].
+        drs_open: DRS open.
     """
 
     ax: float
@@ -186,6 +212,7 @@ class Aux:
     slip_r: float
     fz_f: float
     fz_r: float
+    drs_open: bool = False
 
 
 def kinematics(x: FloatArray, track: TrackProfile) -> tuple[float, float, float]:
@@ -222,7 +249,8 @@ def derivatives(
     gx = g_t * cd + g_n * sd
     gy = -g_t * sd + g_n * cd
 
-    cl_a, cd_a = aero_coefficients(kappa, p)
+    drs_open = p.drs and pedal >= 0.0 and track.drs_at(s)
+    cl_a, cd_a = aero_coefficients(kappa, p, drs_open)
     down, drag = aero_forces(vx, cl_a, cd_a, p.rho)
     fz_body = p.mass * (G * math.cos(theta) * math.cos(bank) + vx * vx * kappa_v)
     fz_f0 = fz_body * p.lr / p.wheelbase + p.aero_balance * down
@@ -250,4 +278,4 @@ def derivatives(
     x_dot = np.array(
         [s_dot, n_dot, dpsi_dot, vx_dot, vy_dot, r_dot, delta_dot, pedal_dot], dtype=np.float64
     )
-    return x_dot, Aux(ax, ay, alpha_f, alpha_r, fz_f, fz_r)
+    return x_dot, Aux(ax, ay, alpha_f, alpha_r, fz_f, fz_r, drs_open)

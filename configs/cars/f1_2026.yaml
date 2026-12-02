@@ -2,7 +2,7 @@
 # FIA targets, NOT measured data: no 2026 telemetry existed when this was written, so treat
 # every value as provisional until it is calibrated (Phase 5).
 # Every value is SI; min/max is the plausible range.
-schema_version: 1
+schema_version: 2
 era: 2026
 description: "F1 2026 car, qualifying trim. Provisional estimates from the FIA's published targets."
 # Active aero: a high-downforce cornering mode and a low-drag straight mode, switched by a

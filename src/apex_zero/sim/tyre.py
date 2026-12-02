@@ -24,9 +24,19 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+from numpy.typing import NDArray
+
 from apex_zero.sim.params import CarParams
 
-__all__ = ["MU_FLOOR", "axle_forces", "mu_of_load", "pacejka_lateral", "slip_angles"]
+__all__ = [
+    "MU_FLOOR",
+    "axle_forces",
+    "mu_of_load",
+    "mu_of_load_array",
+    "pacejka_lateral",
+    "slip_angles",
+]
 
 #: Lowest friction coefficient as a fraction of ``mu0`` (guards against extreme loads).
 MU_FLOOR: float = 0.2
@@ -36,6 +46,13 @@ def mu_of_load(fz_tyre: float, p: CarParams) -> float:
     """Peak friction coefficient at a per-tyre load ``fz_tyre`` [N]."""
     mu = p.mu0 * (1.0 - p.load_sensitivity * (fz_tyre - p.fz0) / p.fz0)
     return max(mu, MU_FLOOR * p.mu0)
+
+
+def mu_of_load_array(fz_tyre: NDArray[np.float64], p: CarParams) -> NDArray[np.float64]:
+    """:func:`mu_of_load` for an array of per-tyre loads (same formula; used by the QSS)."""
+    mu = p.mu0 * (1.0 - p.load_sensitivity * (np.asarray(fz_tyre) - p.fz0) / p.fz0)
+    out: NDArray[np.float64] = np.maximum(mu, MU_FLOOR * p.mu0)
+    return out
 
 
 def pacejka_lateral(alpha: float, fz_tyre: float, p: CarParams) -> float:

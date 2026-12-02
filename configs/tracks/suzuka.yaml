@@ -27,6 +27,13 @@ min_observed_spread_m: 2.0
 # measurement: 12 m is the FIA minimum width for new Grade 1 circuits. Recorded in the asset
 # report as width_source "...+config_nominal" with width_assumed_frac.
 nominal_width_m: 12.0
+# DRS zones (2023-2025 cars; s along the edge-midline reference, asset v2). Derived with
+# `apex track drs-zones suzuka` from OpenF1's DRS channel (codes 10/12/14 = open, the docs'
+# "supposed" mapping): 10 m bins where >= 50 % of samples were open. Re-derive if the
+# reference line changes. start_m > end_m: the zone crosses the timing line.
+drs_source: "2024/japanese_grand_prix/Q, 74 accurate laps, open >= 50 % (apex track drs-zones, 2026-12-02)"
+drs_zones:
+  - {start_m: 5689, end_m: 630}
 sessions:
   reference: {year: 2024, event: Japan, session: Q, source: openf1}
 corners: []

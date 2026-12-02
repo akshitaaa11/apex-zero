@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = [
     "CornerName",
+    "DrsZone",
     "EdgeSource",
     "SessionRef",
     "Smoothing",
@@ -92,6 +93,19 @@ class EdgeSource(_Frozen):
         "reference line may lie and still count as the same layout (not a track-limit or "
         "kerb allowance)",
     )
+    reference_line: Literal["edges_midline", "feed"] = Field(
+        default="edges_midline",
+        description="Frenet reference of the asset: the geometric centerline (midpoint of the "
+        "measured edges; needs them to match the whole lap) or the feed's position line "
+        "(racing-line-like, ~0.5 % shorter; asset v1 behaviour)",
+    )
+
+
+class DrsZone(_Frozen):
+    """One DRS zone along the asset's reference line [m]; ``start_m > end_m`` crosses s = 0."""
+
+    start_m: float = Field(ge=0)
+    end_m: float = Field(ge=0)
 
 
 class TrackConfig(_Frozen):
@@ -122,6 +136,15 @@ class TrackConfig(_Frozen):
     )
     edges: EdgeSource | None = Field(
         default=None, description="external measured edges; used where the layout matches"
+    )
+    drs_zones: list[DrsZone] = Field(
+        default_factory=list,
+        description="DRS zones (2023-2025 cars), derived from OpenF1's DRS channel with "
+        "`apex track drs-zones`; s along the asset's reference line. Not a reconstruction "
+        "input (excluded from the build hash).",
+    )
+    drs_source: str | None = Field(
+        default=None, description="provenance of drs_zones (session, laps, threshold, date)"
     )
     nominal_width_m: float | None = Field(
         None,

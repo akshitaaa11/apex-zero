@@ -55,7 +55,16 @@ def test_reset_step_and_info(car: CarParams) -> None:
     x = sim.reset(np.array([1005.0, 0.0, 0.0, 50.0, 0.0, 0.0]))
     assert x.shape == (8,) and x[0] == pytest.approx(5.0) and x[6] == x[7] == 0.0
     x, info = sim.step(np.array([0.0, 0.5]))
-    assert set(info) == {"ax", "ay", "slip_f", "slip_r", "Fz", "offtrack", "lap_crossed"}
+    assert set(info) == {
+        "ax",
+        "ay",
+        "slip_f",
+        "slip_r",
+        "Fz",
+        "offtrack",
+        "lap_crossed",
+        "drs_open",
+    }
     assert np.asarray(info["Fz"]).shape == (2,) and not info["offtrack"]
     sim.reset(np.array([999.9, 0.0, 0.0, 50.0, 0.0, 0.0]))
     x, info = sim.step(np.array([0.0, 0.0]))

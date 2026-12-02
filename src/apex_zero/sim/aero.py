@@ -9,6 +9,10 @@ Active aero (2026): two coefficient sets. The car is in **straight mode** (``cl_
 (``cl_a``, ``cd_a``) elsewhere. The switch is instantaneous and decided from the track's
 curvature at the car's ``s`` (no driver input, no lookahead): an approximation of the
 regulations, where the driver opens it in designated zones.
+
+DRS (2023-2025): with the flap open, ``cd_a`` is reduced by the fraction ``drs_cd_a_reduction``.
+The loss of rear downforce is not modelled (DRS is open on straights, where grip is not the
+limit). When it is open is decided in ``vehicle.py``.
 """
 
 from __future__ import annotations
@@ -18,10 +22,12 @@ from apex_zero.sim.params import CarParams
 __all__ = ["aero_coefficients", "aero_forces"]
 
 
-def aero_coefficients(kappa: float, p: CarParams) -> tuple[float, float]:
-    """``(cl_a, cd_a)`` [m^2] at track curvature ``kappa`` [1/m]."""
+def aero_coefficients(kappa: float, p: CarParams, drs_open: bool = False) -> tuple[float, float]:
+    """``(cl_a, cd_a)`` [m^2] at track curvature ``kappa`` [1/m], DRS open or not."""
     if p.active_aero and abs(kappa) < p.active_aero_kappa_max:
         return p.cl_a_straight, p.cd_a_straight
+    if drs_open and p.drs:
+        return p.cl_a, p.cd_a * (1.0 - p.drs_cd_a_reduction)
     return p.cl_a, p.cd_a
 
 

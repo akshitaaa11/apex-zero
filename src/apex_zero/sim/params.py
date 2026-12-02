@@ -54,6 +54,8 @@ class CarParams:
         cl_a_straight: Straight-mode ``cl_a`` [m^2] (``cl_a`` if no active aero).
         cd_a_straight: Straight-mode ``cd_a`` [m^2] (``cd_a`` if no active aero).
         active_aero_kappa_max: Straight mode where ``|kappa| <`` this [1/m] (0: never).
+        drs: Whether the car has DRS (2023-2025): drag drops in the track's DRS zones.
+        drs_cd_a_reduction: Fractional ``cd_a`` reduction with DRS open (0 without DRS).
         era: Season the estimates describe.
         bounds: Plausible ``(min, max)`` per field name.
     """
@@ -87,6 +89,8 @@ class CarParams:
     cl_a_straight: float = float("nan")
     cd_a_straight: float = float("nan")
     active_aero_kappa_max: float = 0.0
+    drs: bool = False
+    drs_cd_a_reduction: float = 0.0
     era: int = 0
     bounds: Mapping[str, tuple[float, float]] = field(default_factory=dict, compare=False)
 
@@ -95,6 +99,10 @@ class CarParams:
             object.__setattr__(self, "cl_a_straight", self.cl_a)
             object.__setattr__(self, "cd_a_straight", self.cd_a)
             object.__setattr__(self, "active_aero_kappa_max", 0.0)
+        if not self.drs:
+            object.__setattr__(self, "drs_cd_a_reduction", 0.0)
+        if not 0.0 <= self.drs_cd_a_reduction < 1.0:
+            raise ValueError("CarParams.drs_cd_a_reduction must be in [0, 1)")
         for name in (
             "mass",
             "wheelbase",
@@ -130,4 +138,4 @@ def load_car_params(path: Path) -> CarParams:
         if spec is not None:
             values[name] = spec.value
             bounds[name] = (spec.min, spec.max)
-    return CarParams(**values, active_aero=cfg.active_aero, era=cfg.era, bounds=bounds)
+    return CarParams(**values, active_aero=cfg.active_aero, drs=cfg.drs, era=cfg.era, bounds=bounds)

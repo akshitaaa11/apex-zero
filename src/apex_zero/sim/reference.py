@@ -8,7 +8,8 @@ actuators at rest). ``step(action)`` applies ``action = (steer, pedal)`` in ``[-
 ``info``: ``ax, ay`` [m/s^2] (body specific forces), ``slip_f, slip_r`` [rad], ``Fz`` ``(2,)``
 axle loads [N] (front, rear), all at the start of the step (the forces that drove it);
 ``offtrack`` (the CG beyond an edge after the step: ``n > w_left`` or ``n < -w_right``; the
-centre line of the car, not its wheels. Phase 7 defines the track limits with the car width).
+centre line of the car, not its wheels. Phase 7 defines the track limits with the car width);
+``drs_open`` (2023-2025 cars in a DRS zone, not braking).
 
 Deterministic: no randomness inside; the same state and actions give bit-identical results.
 """
@@ -102,5 +103,6 @@ class ReferenceSim:
             "Fz": np.array([aux.fz_f, aux.fz_r]),
             "offtrack": bool(x1[N] > w_left or x1[N] < -w_right),
             "lap_crossed": crossed,
+            "drs_open": aux.drs_open,
         }
         return self.state, info
