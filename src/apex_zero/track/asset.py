@@ -1,4 +1,4 @@
-"""``TrackAsset``: the reconstructed track on a 1 m ``s`` grid (P2.1). Format version 1.
+"""``TrackAsset``: the reconstructed track on a 1 m ``s`` grid (P2.1). Format version 2.
 
 On disk (``<APEX_PROCESSED_DIR>/tracks/<name>/``)::
 
@@ -32,7 +32,7 @@ from apex_zero.track.frenet import RefLine, interp_angle, interp_periodic
 
 __all__ = ["ASSET_VERSION", "CHANNELS", "JSONScalar", "TrackAsset"]
 
-ASSET_VERSION: int = 1
+ASSET_VERSION: int = 2
 CHANNELS: tuple[str, ...] = (
     "s",
     "x",

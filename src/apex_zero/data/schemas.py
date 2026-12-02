@@ -136,7 +136,9 @@ CAR = TableContract(
         ColumnSpec("nGear", "int"),
         ColumnSpec("Throttle", "float", "fraction", nullable=True),
         ColumnSpec("Brake", "bool"),
-        ColumnSpec("DRS", "int"),
+        # 2026+ cars have no DRS (active aero instead): OpenF1 publishes drs = null for the
+        # whole session, so the column may be missing entirely (not budgeted).
+        ColumnSpec("DRS", "int", nullable=True, budgeted=False),
     ),
     time_column="SessionTime",
     nan_budget=NAN_BUDGET,

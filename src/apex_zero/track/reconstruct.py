@@ -5,6 +5,12 @@ laps) of the given sessions from the processed cache and calls :func:`reconstruc
 
 1. Seed from the fastest accurate lap; iterative median refinement (``centerline.py``).
 2. Boundaries from the lateral spread; the line moves to the middle of the band (``width.py``).
+2b. **Reference line** (asset v2): with measured edges that match the whole lap and
+   ``edges.reference_line: edges_midline`` (the default), the line is replaced by the
+   **geometric centerline**, the midpoint of the registered edges (smoothed at
+   ``smoothing.xy``). The feed's own position line is racing-line-like (~0.5 % shorter,
+   ``docs/data.md``) and would bias every Frenet quantity towards one driving line. Without
+   edges (synthetic tracks) the feed line stays the reference.
 3. Start/finish (P2.4): every lap's position at its start time (interpolated between the two
    samples around the timing-line crossing) is projected onto the line; the circular mean of
    those ``s`` becomes ``s = 0``.
@@ -226,6 +232,40 @@ def reconstruct(
         )
         line = RefLine.resample(frenet_to_world(line, line.s, band.centre_n), line.ds)
 
+    # 2b: geometric centerline from the measured edges
+    reference_line = "feed"
+    feed_report: dict[str, JSONScalar] = {}
+    s_new_of_old: FloatArray | None = None
+    pre = None
+    allowance = config.edges.max_outside_m if config.edges is not None else 3.0
+    if (
+        external is not None
+        and config.edges is not None
+        and config.edges.reference_line == "edges_midline"
+    ):
+        pre = register_edges(
+            line, external.xy, external.w_left, external.w_right, max_outside_m=allowance
+        )
+        if not pre.matched.all():
+            raise TrackReconstructionError(
+                f"edges match only {pre.matched.mean():.1%} of the lap; edges_midline needs "
+                "the whole lap (set edges.reference_line: feed)"
+            )
+        mid_n = periodic_smooth(line.s, pre.mid_n, line.length, sm.xy, line.s)
+        mid_xyz = frenet_to_world(line, line.s, mid_n)
+        seg = np.linalg.norm(np.diff(np.vstack([mid_xyz, mid_xyz[:1]]), axis=0), axis=1)
+        s_new_of_old = np.concatenate([[0.0], np.cumsum(seg)[:-1]])  # midline arc at old grid
+        feed_report = {
+            "feed_line_length_m": line.length,
+            "feed_line_offset_p95_m": float(np.percentile(np.abs(mid_n), 95)),
+            "feed_line_offset_max_m": float(np.abs(mid_n).max()),
+        }
+        old_s = line.s
+        old_len = line.length
+        line = RefLine.resample(mid_xyz, line.ds)
+        s_new_of_old = s_new_of_old * (line.length / float(seg.sum()))
+        reference_line = "edges_midline"
+
     # P2.4: s = 0 at the timing line
     starts = _start_positions(laps)
     if len(starts) < 3:
@@ -234,6 +274,13 @@ def reconstruct(
     s0 = _circular_mean(s_start, line.length)
     line = shift_start(line, s0)
 
+    if s_new_of_old is not None:  # projection hints: old-line s -> midline s
+        grid = np.append(old_s, old_len)
+        new = np.append(s_new_of_old, line.length)
+        proj = [
+            (np.interp(np.mod(np.nan_to_num(p[0], nan=0.0), old_len), grid, new), *p[1:])
+            for p in proj
+        ]
     hints = [np.mod(np.nan_to_num(p[0], nan=0.0) - s0, line.length) for p in proj]
     proj = project_laps(line, laps, hints, config.window_m)
     s_all = np.concatenate([p[0] for p in proj])
@@ -258,9 +305,13 @@ def reconstruct(
     matched = np.zeros(len(line.s), dtype=bool)
     ext_edges = None
     if external is not None:
-        allowance = config.edges.max_outside_m if config.edges is not None else 3.0
         ext_edges = register_edges(
-            line, external.xy, external.w_left, external.w_right, max_outside_m=allowance
+            line,
+            external.xy,
+            external.w_left,
+            external.w_right,
+            max_outside_m=allowance,
+            transform=None if pre is None else (pre.registration, pre.rigid),
         )
         matched = ext_edges.matched
         reg = ext_edges.registration
@@ -281,6 +332,21 @@ def reconstruct(
             if matched.any()
             else None,
         }
+        if pre is not None:
+            # the units check (scale) compares the cars' positions with the measured
+            # centerline: take it from the registration of the feed line, not of the midline
+            # built from the edges themselves
+            r0 = pre.registration
+            xy2 = np.column_stack([line.xyz[:, :2], np.zeros(len(line.s))])
+            ext_closed = np.vstack([external.xy, external.xy[:1]])
+            ext_len = float(np.linalg.norm(np.diff(ext_closed, axis=0), axis=1).sum())
+            edge_report |= {
+                "line_to_edges_centre_length_ratio": RefLine.resample(xy2, 0.25).length / ext_len,
+                "registration_scale": r0.scale,
+                "registration_rotation_deg": r0.rotation_deg,
+                "registration_rms_m": r0.rms_m,
+                "registration_p95_m": r0.p95_m,
+            }
     if observable:
         base_source = "observed"
         w_left, w_right = width.w_left.copy(), width.w_right.copy()
@@ -352,7 +418,8 @@ def reconstruct(
         inside += int(np.sum((n_l[sel] <= wl) & (n_l[sel] >= -wr)))
         total += int(sel.sum())
     valid_frac = float(np.mean(np.isfinite(s_all)))
-    params = config.model_dump(mode="json", by_alias=True)
+    # DRS zones are track facts derived after the build, not reconstruction inputs
+    params = config.model_dump(mode="json", by_alias=True, exclude={"drs_zones", "drs_source"})
     build_hash = hashlib.sha256(
         json.dumps(
             {
@@ -382,6 +449,8 @@ def reconstruct(
         "width_source": width_source,
         "width_assumed_frac": float(1 - matched.mean()) if base_source == "config_nominal" else 0.0,
         "bank_source": bank_source,
+        "reference_line": reference_line,
+        **feed_report,
         **edge_report,
         "build_seconds": time.perf_counter() - t0,
     }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from apex_zero.errors import TrackReconstructionError
 from apex_zero.track.edges import ExternalTrack, fit_similarity, register_edges
@@ -103,8 +104,13 @@ def test_reconstruct_uses_external_edges() -> None:
     xy, wl, wr = external(LINE)
     ext = ExternalTrack(xy=xy, w_left=wl, w_right=wr, source="test", sha256="0" * 64)
     # width-source logic, not geometry, is under test: one refinement pass keeps it fast
-    cfg = synthetic_config(TRACK, edges={"source": "tumftm", "track": "Test"}, refine_iterations=1)
+    cfg = synthetic_config(
+        TRACK,
+        edges={"source": "tumftm", "track": "Test", "reference_line": "feed"},
+        refine_iterations=1,
+    )
     asset = reconstruct(cfg, snapped, ["x"], ["x"], ext)
+    assert asset.report["reference_line"] == "feed"
     r = asset.report
     assert r["width_source"] == "tumftm" and r["width_assumed_frac"] == 0.0
     assert r["edges_matched_frac"] == 1.0 and r["edges_source"] == "test"
@@ -122,6 +128,45 @@ def test_reconstruct_uses_external_edges() -> None:
     mixed = reconstruct(cfg2, snapped, ["x"], ["x"], ext_bad)
     assert mixed.report["width_source"] == "tumftm+config_nominal"
     assert 0.0 < float(mixed.report["width_assumed_frac"]) < 0.2  # type: ignore[arg-type]
+
+
+def test_reconstruct_edges_midline_reference() -> None:
+    """Asset v2 default: the reference line is the midpoint of the measured edges."""
+    snapped = laps_of(
+        make_session(
+            TRACK,
+            np.random.default_rng(2),
+            drivers=DRIVERS,
+            n_laps=3,
+            lateral_frac=(0.0, 0.0),
+            pos_noise_m=0.05,
+        )
+    )
+    xy, wl, wr = external(LINE)
+    ext = ExternalTrack(xy=xy, w_left=wl, w_right=wr, source="test", sha256="0" * 64)
+    cfg = synthetic_config(TRACK, edges={"source": "tumftm", "track": "Test"}, refine_iterations=1)
+    asset = reconstruct(cfg, snapped, ["x"], ["x"], ext)
+    r = asset.report
+    assert r["reference_line"] == "edges_midline"
+    # symmetric widths: the line is the midpoint of the edges
+    assert np.median(np.abs(asset.w_left - asset.w_right)) < 0.3
+    half = 0.5 * (np.mean(wl) + np.mean(wr))
+    assert np.median(0.5 * (asset.w_left + asset.w_right)) == pytest.approx(half, abs=0.3)
+    # the feed line (the cars' positions) stays recorded; units check from its registration
+    assert float(r["feed_line_offset_p95_m"]) > 0.5  # type: ignore[arg-type]
+    assert r["registration_scale"] == pytest.approx(1.0, abs=2e-3)
+    # the midline itself: the true edges' midpoint, in the cars' (asset) frame
+    s5 = np.arange(0, LINE.length, 5.0)
+    mid_true = frenet_to_world(LINE, s5, -offset(s5, LINE.length) + 0.5 * (wl - wr))[:, :2]
+    d = cKDTree(asset.xyz[:, :2]).query(mid_true)[0]
+    assert np.sqrt(np.mean(d**2)) < 0.5
+    # a stretch without matching edges cannot give a midline
+    wl_bad = wl.copy()
+    wl_bad[100:130] = 0.1
+    ext_bad = ExternalTrack(xy=xy, w_left=wl_bad, w_right=wr, source="t", sha256="0" * 64)
+    tight = cfg.edges.model_copy(update={"max_outside_m": 0.0})  # type: ignore[union-attr]
+    with pytest.raises(TrackReconstructionError, match="edges_midline needs"):
+        reconstruct(cfg.model_copy(update={"edges": tight}), snapped, ["x"], ["x"], ext_bad)
 
 
 def test_blob_track_is_asymmetric(ellipse: SyntheticTrack) -> None:

@@ -6,7 +6,10 @@
   times, linearly for continuous channels (``Speed``, ``Throttle``) and by nearest sample for
   discrete ones (``Brake``, ``nGear``, ``DRS``). Position and car data are on separate ~4 Hz
   clocks; they are never merged before this point.
-- **Validation**: :func:`apex_zero.ghosts.align.check_alignment`; any failure raises
+- **Frame**: positions of a session the asset was not built from are moved into the asset's
+  frame first (``ghosts/frame.py``; F1's position frame shifts between seasons).
+- **Validation**: :func:`apex_zero.ghosts.align.check_alignment`, plus no frozen car channels
+  (``MAX_FROZEN_S``); any failure raises
   :class:`GhostAlignmentError` with every diagnostic, and nothing is written.
 """
 
@@ -23,12 +26,15 @@ from apex_zero.config.paths import Paths
 from apex_zero.data import cache
 from apex_zero.errors import GhostAlignmentError
 from apex_zero.ghosts.align import FUSION_ELL_S, RATE_HZ, align_lap, check_alignment
+from apex_zero.ghosts.frame import align_session_frame
 from apex_zero.ghosts.ghost import Ghost, GhostMeta, ghost_id
 from apex_zero.track.asset import TrackAsset
 from apex_zero.track.centerline import LapPoints
 
 __all__ = [
     "CONTEXT_S",
+    "MAX_FROZEN_S",
+    "frozen_seconds",
     "LapChoice",
     "extract_ghost",
     "lap_with_context",
@@ -40,6 +46,13 @@ __all__ = [
 #: Seconds of neighbouring-lap samples kept either side of the lap window, so both line
 #: crossings sit well inside the data (each lap file alone has one sample of padding).
 CONTEXT_S: float = 5.0
+
+#: Longest stretch [s] over which the car channels may repeat exactly. OpenF1's 2026 Suzuka Q
+#: car_data froze for some cars (Speed, RPM, gear and throttle constant for tens of seconds,
+#: e.g. ANT's pole lap from 63 s in; 50 of 128 accurate laps); in 2024 no lap has even a 2 s
+#: run. A frozen speed channel passes every position-based check, so it gets its own.
+MAX_FROZEN_S: float = 2.0
+_FROZEN_COLS = ("Speed", "RPM", "nGear", "Throttle")
 
 FloatArray = NDArray[np.float64]
 LapChoice = Literal["fastest"] | int
@@ -92,6 +105,25 @@ def top_drivers(laps: pd.DataFrame, n: int) -> list[str]:
     acc = acc[acc["IsAccurate"].fillna(False).astype(bool)]
     best = acc.groupby("Driver")["LapTime"].min().sort_values()
     return [str(d) for d in best.index[:n]]
+
+
+def frozen_seconds(car: pd.DataFrame) -> float:
+    """Longest run [s] of consecutive car samples with identical Speed, RPM, gear and throttle."""
+    if len(car) < 2:
+        return 0.0
+    t = car["SessionTime"].to_numpy(dtype=np.float64)
+    x = car[list(_FROZEN_COLS)].to_numpy(dtype=np.float64, na_value=np.nan)
+    same = np.all(x[1:] == x[:-1], axis=1)
+    longest, start = 0.0, None
+    for i, flag in enumerate(same):
+        if flag and start is None:
+            start = i
+        if not flag and start is not None:
+            longest = max(longest, float(t[i] - t[start]))
+            start = None
+    if start is not None:
+        longest = max(longest, float(t[-1] - t[start]))
+    return longest
 
 
 def merge_car(car: pd.DataFrame, t_session: FloatArray) -> dict[str, NDArray[np.generic]]:
@@ -187,12 +219,13 @@ def extract_ghost(
     row = select_lap(laps, driver, lap, lap_time_s)
     drv, num, n_lap = str(row["Driver"]), str(row["DriverNumber"]), int(row["LapNumber"])
     t_start, t_end = float(row["LapStartTime"]), float(row["LapEndTime"])
+    frame = align_session_frame(paths, key, asset)  # identity for the asset's own sessions
     pos, pos_files = lap_with_context(paths, key, drv, n_lap, t_start, t_end, "pos")
     car, car_files = lap_with_context(paths, key, drv, n_lap, t_start, t_end, "car")
     lap_pts = LapPoints(
         lap_id=f"{key}/{drv}/{n_lap}",
         t=pos["SessionTime"].to_numpy(dtype=np.float64),
-        xyz=pos[["X", "Y", "Z"]].to_numpy(dtype=np.float64),
+        xyz=frame.apply(pos[["X", "Y", "Z"]].to_numpy(dtype=np.float64)),
         t_start=t_start,
         t_end=t_end,
     )
@@ -206,8 +239,13 @@ def extract_ghost(
     official = float(row["LapTime"])
     checks = check_alignment(al, official)
     gid = ghost_id(key.year, key.session, drv, n_lap)
-    if checks.failures:
-        raise GhostAlignmentError(f"{gid} failed validation: " + "; ".join(checks.failures))
+    in_lap = car[(car["SessionTime"] >= t_start) & (car["SessionTime"] <= t_end)]
+    frozen = frozen_seconds(in_lap)
+    failures = list(checks.failures)
+    if frozen >= MAX_FROZEN_S:
+        failures.append(f"car channels frozen for {frozen:.1f} s (max {MAX_FROZEN_S} s)")
+    if failures:
+        raise GhostAlignmentError(f"{gid} failed validation: " + "; ".join(failures))
 
     s_wrapped = np.mod(al.s, asset.length)
     wanted = {*pos_files, *car_files, "laps.parquet"}
@@ -238,6 +276,10 @@ def extract_ghost(
         max_backward_m=al.backward_m,
         fusion_ell_s=FUSION_ELL_S,
         lateral_residual_rms_m=float(np.sqrt(np.mean(al.sample_n**2))),
+        frame_rotation_deg=frame.rotation_deg,
+        frame_translation_m=[float(v) for v in frame.translation_m],
+        frame_dz_m=frame.dz_m,
+        car_frozen_s=frozen,
     )
     return Ghost(
         meta=gmeta,

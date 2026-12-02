@@ -4,10 +4,10 @@
 qualifying from OpenF1 and the TUMFTM edges (both cached after the first run) into the
 configured cache, builds into a temporary processed dir, and checks:
 
-- the length offset: the feed's reference line is a shorter path than the measured TUMFTM
-  centerline (racing-line-like), so our length / TUM centerline length must be 0.993-0.997
-  (measured 0.9952 Suzuka, 0.9950 Monza; docs/data.md). A unit error would push it to ~1.000
-  or ~0.990, a wrong line far outside the band,
+- the length (asset v2: the reference is the midpoint of the measured edges): within 0.5 % of
+  the official length, and within 0.2 % of the TUM centerline length (measured +0.035 % /
+  1.0006 Suzuka, -0.056 % / 0.9999 Monza). The feed's own line stays recorded:
+  ``feed_line_length_m`` / length must be 0.993-0.997 (racing-line-like, docs/data.md),
 - each driver's fastest lap against the boundaries (≥ 99 %),
 - the registration scale against the TUMFTM centerline (~1.000: the unit constant is right),
 - that the measured edges cover the lap.
@@ -66,5 +66,9 @@ def test_measured_edges_and_scale(tmp_path: Path, name: str) -> None:
 @pytest.mark.parametrize("name", ["suzuka", "monza"])
 def test_length_offset_against_measured_centerline(tmp_path: Path, name: str) -> None:
     asset, _ = build(name, tmp_path)
-    ratio = float(asset.report["line_to_edges_centre_length_ratio"])  # type: ignore[arg-type]
-    assert 0.993 <= ratio <= 0.997
+    r = asset.report
+    assert r["reference_line"] == "edges_midline"
+    assert abs(float(r["length_error_pct"])) <= 0.5  # type: ignore[arg-type]
+    assert abs(float(r["line_to_edges_centre_length_ratio"]) - 1.0) <= 0.002  # type: ignore[arg-type]
+    feed_ratio = float(r["feed_line_length_m"]) / asset.length  # type: ignore[arg-type]
+    assert 0.993 <= feed_ratio <= 0.997

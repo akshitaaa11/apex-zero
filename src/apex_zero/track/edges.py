@@ -113,7 +113,10 @@ class ExternalEdges:
         matched: ``(N,)`` where the layout matches (see module docstring).
         offset_n: ``(N,)`` our line's lateral offset from the external centerline [m].
         outside: ``(N,)`` where our line lies beyond an external edge (width clamped).
+        mid_n: ``(N,)`` lateral offset [m] of the midpoint between the measured edges from our
+            line (unclamped: ``(w_left_raw - w_right_raw) / 2``); the geometric centerline.
         registration: The fitted transform.
+        rigid: The same with the scale fixed to 1 (applied to the edges).
     """
 
     w_left: FloatArray
@@ -122,6 +125,8 @@ class ExternalEdges:
     offset_n: FloatArray
     outside: NDArray[np.bool_]
     registration: Registration
+    mid_n: FloatArray
+    rigid: Registration
 
 
 def _umeyama(
@@ -164,13 +169,14 @@ def fit_similarity(
     n_angles: int = 36,
     iterations: int = 100,
     start: Registration | None = None,
+    allow_mirror: bool = True,
 ) -> Registration:
     """Register external ``(M, 2)`` points to ``line`` (ICP + Umeyama, see module docstring).
 
     The global search over ``n_angles`` start rotations (and mirrored axes) runs on a decimated
     problem (line at 2 m, every 4th external point); the best start is then refined at full
     resolution (line at 0.25 m, all points). ``start`` skips the search and refines from a
-    previous registration.
+    previous registration. ``allow_mirror=False`` only considers proper rotations.
     """
     dense = RefLine.resample(np.column_stack([line.xyz[:, :2], np.zeros(len(line.s))]), 0.25)
     pts = dense.xyz[:, :2]
@@ -180,7 +186,7 @@ def fit_similarity(
         cpts = coarse.xyz[:, :2]
         ctree = cKDTree(cpts)
         best: tuple[float, bool, float, FloatArray, FloatArray] | None = None
-        for mirrored in (False, True):
+        for mirrored in (False, True) if allow_mirror else (False,):
             x = (ext_xy * np.array([1.0, -1.0]) if mirrored else ext_xy)[::4]
             for ang in np.linspace(0, 2 * np.pi, n_angles, endpoint=False):
                 r0 = np.array([[np.cos(ang), -np.sin(ang)], [np.sin(ang), np.cos(ang)]])
@@ -219,21 +225,32 @@ def register_edges(
     min_width_m: float = 0.1,
     max_scale_dev: float = 0.005,
     max_rms_m: float = 5.0,
+    transform: tuple[Registration, Registration] | None = None,
 ) -> ExternalEdges:
     """External edges expressed on ``line``'s grid (see module docstring).
+
+    ``transform``: the ``(similarity, rigid)`` pair of an earlier call (``ExternalEdges``
+    ``.registration`` and ``.rigid``) to reuse instead of fitting. The transform maps the
+    external frame onto the cars' world frame, whatever line it was fitted against; refitting
+    it to a line built from the edges themselves (the edge midline) would be biased wherever
+    the external centerline is not the midpoint of its edges.
 
     Raises:
         TrackReconstructionError: The fitted scale or residual says this is not the same track
             in the same units.
     """
-    reg = fit_similarity(line, ext_xy)
+    reg = fit_similarity(line, ext_xy) if transform is None else transform[0]
     if abs(reg.scale - 1.0) > max_scale_dev or reg.rms_m > max_rms_m:
         raise TrackReconstructionError(
             f"external edges do not match: scale {reg.scale:.5f} (allowed 1 ± {max_scale_dev}), "
             f"RMS {reg.rms_m:.2f} m (allowed {max_rms_m} m)"
         )
     # rigid refit with the scale fixed to 1, then the external line in our frame
-    rigid = fit_similarity(line, ext_xy, with_scale=False, start=reg)
+    rigid = (
+        fit_similarity(line, ext_xy, with_scale=False, start=reg)
+        if transform is None
+        else transform[1]
+    )
     xy = rigid.apply(ext_xy)
     wl_ext, wr_ext = np.asarray(ext_w_left, float), np.asarray(ext_w_right, float)
     if rigid.mirrored:
@@ -269,4 +286,6 @@ def register_edges(
         offset_n=n,
         outside=outside,
         registration=reg,
+        mid_n=0.5 * (raw_left - raw_right),
+        rigid=rigid,
     )

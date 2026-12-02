@@ -80,12 +80,19 @@ def test_non_nullable_and_int_bool_dtypes() -> None:
     df["nGear"] = df["nGear"].astype("float64")
     df.loc[0, "SessionTime"] = np.nan
     df["Brake"] = df["Brake"].astype("Int64")
-    df.loc[3, "DRS"] = pd.NA
+    df.loc[3, "nGear"] = np.nan
     found = checks(df, CAR)
     assert ("nGear", "dtype") in found
     assert ("SessionTime", "nulls") in found
     assert ("Brake", "dtype") in found
-    assert ("DRS", "nulls") in found
+    assert ("nGear", "nulls") in found
+
+
+def test_drs_may_be_missing_entirely() -> None:
+    """2026+ cars have no DRS: OpenF1 sends drs = null for the whole session."""
+    df = car_frame()
+    df["DRS"] = pd.array([pd.NA] * len(df), dtype="Int64")
+    assert [f for f in checks(df, CAR) if f[0] == "DRS"] == []
 
 
 def test_lap_table_unique_and_str_columns() -> None:
