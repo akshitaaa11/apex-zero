@@ -37,6 +37,48 @@ asset_sha256`). `report` holds the build's validation results, including `width_
 `bank_source` (ADR 0003). `track.glb` (glTF 2.0, y-up) sits next to them. `TrackAsset.load`
 refuses another version or a checksum mismatch.
 
+## Car config v2, track config DRS, CAR contract, Ghost v3 fields (2026-12-02)
+
+- **Car config schema v2** (`CAR_SCHEMA_VERSION = 2`): `drs: bool` and the parameter
+  `drs_cd_a_reduction` (required with `drs: true`, forbidden otherwise; exclusive with
+  `active_aero`). f1_2023-2025 have `drs: true`, 0.10 (0.05-0.18); f1_2026 has none. v1 files
+  are refused; migrate by setting `schema_version: 2` (and DRS for 2023-2025).
+- **Track config**: `drs_zones: [{start_m, end_m}]` (s on the asset's reference line;
+  `start_m > end_m` crosses the line) and `drs_source` (provenance). Derived with
+  `apex track drs-zones <track>`; excluded from the asset build hash.
+- **Processed cache, `CAR` contract**: `DRS` may now be null (not budgeted). OpenF1 sends
+  `drs = null` for 2026 sessions (no DRS under the 2026 rules); before this every 2026 lap was
+  rejected. No layout change; existing sessions are unaffected (re-fetch 2026 sessions with
+  `--force`).
+- **Ghost v3** (still `GHOST_VERSION = 3`, extended before its first commit): `GhostMeta`
+  gains `frame_rotation_deg`, `frame_translation_m`, `frame_dz_m` (session -> asset frame,
+  zero for the asset's own sessions) and `car_frozen_s` (longest frozen stretch of the car
+  channels; > 2 s is refused).
+- **Calibration outputs** (new): `configs/cars/calibrated/<track>_<era>.yaml` (a car config with
+  the fitted values; written only when accepted) and `<track>_<era>.calibration_report.json`.
+
+## TrackAsset v2, Ghost v3, track config `edges.reference_line` (2026-12-02)
+
+Asset v1 used the feed's position line as the Frenet reference. That line is racing-line-like
+(~0.5 % shorter than the measured centerline, up to 4-6 m off it at Suzuka/Monza), so every
+`s, n`, curvature and width was relative to one driving line.
+
+- **TrackAsset v2** (`ASSET_VERSION = 2`; same arrays): with measured edges that match the
+  whole lap, the reference line is the **midpoint of the registered TUMFTM edges** (geometric
+  centerline), so `w_left ~ w_right`. New report keys: `reference_line` (`"edges_midline"` or
+  `"feed"`), `feed_line_length_m`, `feed_line_offset_p95_m`, `feed_line_offset_max_m`.
+  `registration_*` (the units check) still compare the feed line with the TUM centerline;
+  `line_to_edges_centre_length_ratio` is now the midline's (~1.000). The length check is
+  again official length ±0.5 % (Suzuka 5809.0 m, +0.035 %; Monza 5789.8 m, -0.056 %) plus
+  length / TUM centerline within 1 ± 0.002. Migration: v1 assets are refused on load; rebuild
+  with `apex track build --name <track>`.
+- **Track config**: `edges.reference_line: edges_midline | feed` (default `edges_midline`;
+  `feed` reproduces v1 geometry). `edges_midline` refuses to build if the edges do not match
+  the whole lap.
+- **Ghost v3** (`GHOST_VERSION = 3`; same arrays): `s` is now along the geometric centerline and
+  `x, y, z` are the centerline's. Lap times are unchanged (all 20 Suzuka 2024 Q ghosts within 1 ms
+  of v2). Migration: v2 ghosts are ignored/refused; re-run `apex ghost extract`.
+
 ## Car config schema v1 (Phase 4, new)
 
 `config.car.CAR_SCHEMA_VERSION = 1`. New; nothing to migrate.

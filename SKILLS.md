@@ -169,13 +169,13 @@ Conventions and constraints come from `AGENTS.md`. Phases and acceptance criteri
 
 **Steps**
 1. Choose a target: usually the pole lap (or a top-3 average) for that session.
-2. Run `apex car calibrate --track suzuka --era 2024 --target-ghost VER`.
+2. Run `apex car calibrate --track suzuka --era 2024 --target-ghost 2024_Q_VER_11` (a ghost id, or a driver code for their fastest stored ghost of `--year`). The target lap must have intact car data: ghost extraction refuses frozen `car_data` (2026 Suzuka: ANT's pole lap is frozen).
 3. `qss/calibrate.py`:
    - builds the racing line: the minimum-curvature line within the track edges (`qss/line_opt.py`). Never the ghost's line, which the data does not contain
    - runs the QSS solver: a forward pass for acceleration limits (power, traction, drag, grade), a backward pass for braking limits, both bounded by the lateral grip `v ≤ sqrt(μ_eff(v)·g_eff / |κ|)` with aero-dependent `μ_eff`
-   - optimises 2–3 scalars (`mu_scale`, `cl_a_scale`, `p_max_scale`) with `scipy.optimize.minimize` (Nelder–Mead, bounded) to match the target lap time **and** the speed-trace shape (an L2 loss on `v(s)` against the ghost, weighted)
+   - optimises 3 scalars (`mu_scale`, `cl_a_scale`, `p_max_scale`) with `scipy.optimize.minimize` (Nelder–Mead, bounded) to match the target lap time **and** the speed-trace shape (an L2 loss on `v(s)` against the ghost, weighted). `cl_a_scale` is an aero level: it scales `cl_a` and `cd_a` together (constant L/D); with drag fixed, power and drag cannot be told apart
 4. Accept if: lap-time error ≤ 1.5%, speed-trace RMS ≤ 8 km/h, and all scales stay inside the physically plausible bounds in `configs/cars/f1_<era>.yaml`. The ghost contributes time and speed only.
-5. Save `configs/cars/calibrated/<track>_<era>.yaml` and `calibration_report.json`.
+5. Save `configs/cars/calibrated/<track>_<era>.yaml` (only when accepted) and `<track>_<era>.calibration_report.json` (always; `accepted`, `failures`, `scales_at_bound`).
 
 **Pitfalls:** don't calibrate against the AI's result. Fitting only the lap time can give an unphysical mix, such as huge grip with tiny power. The speed-trace term prevents that.
 

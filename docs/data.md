@@ -176,6 +176,49 @@ positions minus the ghost's `s(t)`: 2.68-3.99 m over the 163 laps (median 3.12 m
 Q3 + 3 IQR 3.93 m); the floor is the timestamp jitter. Limit: 5 m. A synthetic 1 s position-clock
 fault over 4 s of a lap gives 6.06 m (clean: 0.29 m).
 
+## DRS channel and zones (2026-12-02)
+
+OpenF1 `car_data.drs` codes, from the docs' table "from FastF1", which calls them the
+*supposed* interpretation (https://openf1.org/docs/, Car data): 0/1 off, 8 "detected, eligible
+once in activation zone", **10/12/14 on**, 2/3/9 undocumented. Observed in 2024 Suzuka Q: 8,
+10, 12, 14 only. 2026 sessions send `drs = null` throughout (no DRS under the 2026 rules); the
+`CAR` contract allows it since 2026-12-02.
+
+Zones (`apex track drs-zones`): every accurate lap of the reference session, car samples
+mapped to `s` through the projected positions, 10 m bins open in >= 50 % of samples:
+
+| track | zones (s on the edge midline) | note |
+|---|---|---|
+| Suzuka 2024 Q (74 laps) | 5689 -> 630 m | main straight, opens after the final chicane |
+| Monza 2024 Q (92 laps) | 0 -> 770 m, 3050 -> 3820 m | the main-straight zone opens right **after** the line in these data (0 % open in the last 400 m, 89-96 % from 0 m) |
+
+## 2026 Suzuka Q (OpenF1, fetched 2026-12-02)
+
+- **Position frame**: same scale (1.0003) and rotation (-0.007 deg) as 2024, but translated by
+  (+9.1, -30.0) m. Ghosts from sessions other than the asset's are moved into the asset frame
+  (`ghosts/frame.py`); without it only 10 % of samples landed inside the track.
+- **Frozen car_data**: 50 of 128 accurate laps contain a stretch where Speed, RPM, gear and
+  throttle repeat exactly for >= 2 s (often tens of seconds, all cars at the same session
+  time, e.g. from 3017.8 s). ANT's pole lap (88.778 s) is frozen from 63 s in (189 km/h,
+  4th gear, brake on). 2024 Suzuka Q has no such lap. Ghost extraction refuses frozen laps;
+  the fastest intact lap is PIA's lap 16, 89.132 s.
+
+## Calibration at Suzuka (Phase 5, 2026-12-02)
+
+QSS on the min-curvature line (edges kept, margin 0), three scales (`mu`, aero level =
+`cl_a` and `cd_a` together, `p_max`):
+
+| car | target | uncalibrated | fitted lap | lap error | speed RMS | scales (mu / aero / power) |
+|---|---|---|---|---|---|---|
+| f1_2024 | VER 88.197 s | 87.899 s | 88.212 s | +0.017 % | **12.67 km/h** | 1.034 / 1.241 / 0.857 (min) |
+| f1_2026 | PIA 89.132 s | 92.408 s | 89.189 s | +0.064 % | **19.55 km/h** | 1.069 / 1.324 (max) / 0.786 (min) |
+
+Tolerance 8 km/h: not met. Diagnostics: with only `cl_a` scaled (drag fixed) 2024 reached
+17.3 km/h; with the scales unbounded 12.4 / 16.6 km/h. Largest residuals (2024): Esses
+(1.2 km) QSS 187 vs 235 km/h, T1/T2 apex 153 vs 172, Casio chicane QSS +50 km/h, Degner and
+hairpin approach +30-40 km/h in the braking zones. The QSS lap time is matched; the shape is
+not (see `docs/todo.md`).
+
 ## Track edges: TUMFTM racetrack-database
 
 Measured edges come from https://github.com/TUMFTM/racetrack-database (LGPL-3.0), pinned to

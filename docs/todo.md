@@ -25,9 +25,8 @@ Out-of-scope issues spotted while working on a task. Each entry: what, where, an
   from the track-position-dependent ratio k(s) of reference-line to speed-integrated distance
   (`docs/data.md`); a k(s)-weighted speed helps only for stiff corrections. Monza VER lap 5:
   faulty positions (+0.38 s with every method), correctly refused.
-- (Phase 4, open) The scripted driver (`scripts/env_check.py`) completes 0/10 Monza laps: in the
-  chicanes the asset's reference line runs beyond the measured inside edge, where widths are
-  clamped to 0.1 m (the Phase 7 item above), so "inside the edges" is not well defined there.
+- (Phase 4, done 2026-12-02) Monza scripted laps: 10/10 since the reference line is the
+  midpoint of the measured edges (TrackAsset v2).
 - (Phase 4, open) One tyre set for both axles. Real F1 rear tyres are wider; here high-speed
   stability comes from the aero balance (0.40, behind the 45.5 % weight share). If Phase 5
   calibration needs a balance outside 0.36-0.46, add per-axle tyre parameters (schema change).
@@ -36,3 +35,26 @@ Out-of-scope issues spotted while working on a task. Each entry: what, where, an
   energy store (2026 `p_max` is peak power; real deployment is energy-limited).
 - (Phase 4, open) The QSS speed in `scripts/env_check.py` is a stub (centerline, no racing
   line); Phase 5's `qss/solver.py` replaces it. Re-run the Suzuka 10/10 test against it.
+- (Phase 5, open) Speed-trace calibration gate (RMS <= 8 km/h) not met at Suzuka: 12.67 km/h
+  (2024), 19.55 km/h (2026); best possible with three scales 12.4 / 16.6 km/h. Candidates, in
+  order of size: (1) the Casio chicane is over-smoothed in the asset (QSS +50 km/h; the TUM
+  OSM-based edges and smoothing.xy/kappa round off a ~15 m-radius flick); (2) one tyre set for
+  both axles forces a front-limited balance (per-axle tyre parameters: CarParams schema change,
+  ask first); (3) no traction-limited/ERS-limited exits; (4) the min-curvature line is not the
+  drivers' line in the Esses/Degner. Do not move the 8 km/h tolerance or the bounds to pass.
+- (Phase 5, open) P5.5 cross-check not met: the scripted driver spins at the hairpin above 92 %
+  of the QSS speed. A stronger driver (lookahead tuned per speed, trail-brake model) or the RL
+  agent itself is needed to drive at the QSS limit.
+- (Phase 5, open) 2026 Suzuka Q (OpenF1): 50 of 128 accurate laps have frozen car_data
+  (all channels constant for tens of seconds, e.g. ANT's pole lap from 63 s in); such ghosts are
+  refused. NOR's lap 16 is refused at -0.114 s lap-time error.
+- (Phase 5, open) Fast suite: 61 s on this machine on 2026-12-02 (budget 60 s); the pre-existing
+  tests alone took 46 s that day vs 36-42 s the day before. Consider pytest-xdist (dependency,
+  ask) or moving the reconstruction-heavy unit tests to `slow`.
+- (open) `build_hash` covers config, inputs and package version but not the code: a
+  reconstruction code change keeps the hash (seen when the midline transform was fixed on
+  2026-12-02). Ghosts record the hash, so a stale ghost can look current. Include a code version
+  (e.g. ASSET_VERSION plus a reconstruction revision) in the hash.
+- (open) Monza build: fastest laps 97.0 % inside the measured edges (min 99 %); the feed's
+  position line cuts the chicanes up to 1.7 m beyond the edge. With half a car width allowed
+  (the P7.4 rule) it is 99.0 %. Decide in Phase 7 whether the build check uses the P7.4 limit.

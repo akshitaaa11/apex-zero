@@ -86,8 +86,14 @@ uv run apex ghost extract --year 2024 --event Japan --session Q --driver VER --l
 # reference sim: a scripted driver laps the track (prints 10 lap results, plots speed vs s)
 uv run python scripts/env_check.py --track suzuka --era 2024 --laps 10 --plot docs/media/sim/suzuka_2024_scripted.png
 
-# calibrate and train
-uv run apex car calibrate --track suzuka --era 2024 --target-ghost VER
+# DRS zones from OpenF1's DRS channel (prints YAML for configs/tracks/<track>.yaml)
+uv run apex track drs-zones suzuka
+
+# QSS lap time on the min-curvature line, and calibration against a real lap
+uv run apex qss solve --track suzuka --era 2024 --plot docs/media/qss/suzuka_2024_qss.png
+uv run apex car calibrate --track suzuka --era 2024 --target-ghost 2024_Q_VER_11
+
+# train
 uv run apex train --config configs/training/suzuka_ppo.yaml
 
 # compare and export

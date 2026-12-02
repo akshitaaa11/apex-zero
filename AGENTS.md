@@ -69,9 +69,13 @@ apex-zero/
 │   │   ├── width.py              # left/right boundary estimation
 │   │   ├── elevation.py
 │   │   ├── asset.py              # TrackAsset dataclass + .npz save/load
+│   │   ├── edges.py              # external measured edges registered to the line
+│   │   ├── drs.py                # DRS zones from observed DRS use
 │   │   └── mesh.py               # glTF export (road, kerbs, run-off)
 │   ├── ghosts/
 │   │   ├── extract.py            # driver lap → resampled trace
+│   │   ├── frame.py              # other sessions' position frame → the asset's
+│   │   ├── drs.py                # a session's DRS use mapped onto s
 │   │   ├── align.py              # project onto track Frenet frame, start/finish sync
 │   │   └── ghost.py              # Ghost dataclass + validation
 │   ├── sim/
