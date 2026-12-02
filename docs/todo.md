@@ -25,3 +25,14 @@ Out-of-scope issues spotted while working on a task. Each entry: what, where, an
   from the track-position-dependent ratio k(s) of reference-line to speed-integrated distance
   (`docs/data.md`); a k(s)-weighted speed helps only for stiff corrections. Monza VER lap 5:
   faulty positions (+0.38 s with every method), correctly refused.
+- (Phase 4, open) The scripted driver (`scripts/env_check.py`) completes 0/10 Monza laps: in the
+  chicanes the asset's reference line runs beyond the measured inside edge, where widths are
+  clamped to 0.1 m (the Phase 7 item above), so "inside the edges" is not well defined there.
+- (Phase 4, open) One tyre set for both axles. Real F1 rear tyres are wider; here high-speed
+  stability comes from the aero balance (0.40, behind the 45.5 % weight share). If Phase 5
+  calibration needs a balance outside 0.36-0.46, add per-axle tyre parameters (schema change).
+- (Phase 4, open) Not modelled: wheel speeds / slip ratio (P4.5's optional flag), DRS, lateral
+  load transfer, the normal-load share of centripetal force on banking, and the 2026
+  energy store (2026 `p_max` is peak power; real deployment is energy-limited).
+- (Phase 4, open) The QSS speed in `scripts/env_check.py` is a stub (centerline, no racing
+  line); Phase 5's `qss/solver.py` replaces it. Re-run the Suzuka 10/10 test against it.

@@ -37,6 +37,16 @@ asset_sha256`). `report` holds the build's validation results, including `width_
 `bank_source` (ADR 0003). `track.glb` (glTF 2.0, y-up) sits next to them. `TrackAsset.load`
 refuses another version or a checksum mismatch.
 
+## Car config schema v1 (Phase 4, new)
+
+`config.car.CAR_SCHEMA_VERSION = 1`. New; nothing to migrate.
+
+- `configs/cars/f1_<era>.yaml` (2023-2026): `schema_version`, `era`, `description`,
+  `active_aero`, and `params`, where every `CarParams` field is `{value, min, max}` in SI units.
+  Straight-mode aero (`cl_a_straight`, `cd_a_straight`, `active_aero_kappa_max`) is required
+  with `active_aero: true` and forbidden without it. Unknown keys are rejected.
+- Reference sim state: `(8,)` float64 `[s, n, dpsi, vx, vy, r, delta, pedal]` (`sim/vehicle.py`).
+
 ## Ghost v2 (Phase 3 rework, 2026-12-01)
 
 `GHOST_VERSION = 2`. `GhostMeta`: `speed_rel_rms` (`ds/dt` vs `Speed`, circular once progress is

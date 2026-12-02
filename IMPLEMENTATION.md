@@ -172,16 +172,16 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 **Dependencies:** Phase 2 (track asset, read-only). Workflow: `SKILLS.md` → *modify-vehicle-physics*.
 
 **Tasks**
-- [ ] **P4.1** `sim/params.py`: `CarParams` (SI units): mass, wheelbase, CG position `lf/lr`, `h_cg`, yaw inertia `Iz`, `track_width`, tyre coefficients (`B, C, E, mu0, load_sensitivity, Fz0`), `ClA`, `CdA`, `aero_balance`, `rho`, `P_max`, `F_brake_max`, `brake_bias`, `delta_max`, `delta_rate_max`, `v_min`. Load from `configs/cars/f1_<era>.yaml`.
-- [ ] **P4.2** `configs/cars/f1_2023.yaml` … `f1_2026.yaml` (2023+ only: earlier eras have no telemetry to calibrate against, ADR 0005): plausible public-domain-level estimates with min/max bounds per parameter, and comments on each assumption. (2026 regulations: lighter car, more electric power share, active aero. Model active aero as two `ClA/CdA` modes switched by a straight/corner flag from curvature.)
-- [ ] **P4.3** `sim/tyre.py`: simplified Pacejka lateral, longitudinal force from the demanded force capped by `μ·Fz`, friction-ellipse combined slip, load sensitivity, and low-speed blending.
-- [ ] **P4.4** `sim/aero.py`, `sim/powertrain.py` (power-limited drive, rear-wheel drive, brake split).
-- [ ] **P4.5** `sim/vehicle.py`: state `[s, n, dpsi, vx, vy, r]` (wheel speeds optional, behind a flag), the curvilinear dynamic bicycle model (equations in `SKILLS.md` §5), longitudinal load transfer, grade and vertical-curvature effects on normal load, and banking on the lateral force balance.
-- [ ] **P4.6** `sim/integrator.py`: semi-implicit Euler (default, `dt = 0.01`) and RK4 (validation). Steering rate limiting and actuator first-order lag.
-- [ ] **P4.7** `sim/reference.py`: `ReferenceSim(track, params, dt)` with `reset(state)`, `step(action) -> state, info` (info: `ax, ay, slip_f, slip_r, Fz, offtrack`).
-- [ ] **P4.8** `scripts/env_check.py`: a scripted driver (pure pursuit with lookahead plus a PI speed controller tracking a target speed profile) to drive full laps.
-- [ ] **P4.9** Analytic tests (`AGENTS.md` §6.2): steady-state cornering, top speed, braking distance, grade, and a Euler vs RK4 agreement test at `dt = 0.005`.
-- [ ] **P4.10** Determinism test: bit-identical trajectories across runs.
+- [x] **P4.1** `sim/params.py`: `CarParams` (SI units): mass, wheelbase, CG position `lf/lr`, `h_cg`, yaw inertia `Iz`, `track_width`, tyre coefficients (`B, C, E, mu0, load_sensitivity, Fz0`), `ClA`, `CdA`, `aero_balance`, `rho`, `P_max`, `F_brake_max`, `brake_bias`, `delta_max`, `delta_rate_max`, `v_min`. Load from `configs/cars/f1_<era>.yaml`.
+- [x] **P4.2** `configs/cars/f1_2023.yaml`, `f1_2024.yaml`, `f1_2025.yaml` and `f1_2026.yaml`, for 2023–2026 only (earlier eras have no telemetry to calibrate against, ADR 0005): plausible public-domain-level estimates with min/max bounds per parameter, and comments on each assumption. (2026 regulations: lighter car, more electric power share, active aero. Model active aero as two `ClA/CdA` modes switched by a straight/corner flag from curvature.)
+- [x] **P4.3** `sim/tyre.py`: simplified Pacejka lateral, longitudinal force from the demanded force capped by `μ·Fz`, friction-ellipse combined slip, load sensitivity, and low-speed blending.
+- [x] **P4.4** `sim/aero.py`, `sim/powertrain.py` (power-limited drive, rear-wheel drive, brake split).
+- [x] **P4.5** `sim/vehicle.py`: state `[s, n, dpsi, vx, vy, r]` plus the actuator states `delta, pedal` (wheel speeds optional, behind a flag: not implemented; longitudinal forces are demanded forces capped by friction), the curvilinear dynamic bicycle model (equations in `SKILLS.md` §5), longitudinal load transfer, grade and vertical-curvature effects on normal load, and banking on the lateral force balance.
+- [x] **P4.6** `sim/integrator.py`: semi-implicit Euler (default, `dt = 0.01`) and RK4 (validation). Steering rate limiting and actuator first-order lag.
+- [x] **P4.7** `sim/reference.py`: `ReferenceSim(track, params, dt)` with `reset(state)`, `step(action) -> state, info` (info: `ax, ay, slip_f, slip_r, Fz, offtrack`).
+- [x] **P4.8** `scripts/env_check.py`: a scripted driver (pure pursuit with lookahead plus a PI speed controller tracking a target speed profile) to drive full laps.
+- [x] **P4.9** Analytic tests (`AGENTS.md` §6.2): steady-state cornering, top speed, braking distance, grade, and a Euler vs RK4 agreement test at `dt = 0.005`.
+- [x] **P4.10** Determinism test: bit-identical trajectories across runs.
 
 **Deliverables:** the scripted driver completes a Suzuka lap in the reference sim, with a plot of speed vs s.
 
@@ -189,6 +189,13 @@ _Status (2026-11-18): deliverables built from OpenF1 2024 Q; plots in `docs/medi
 - Every analytic test is within tolerance.
 - The scripted driver completes 10/10 laps without going off track at 90% of the QSS speed (the QSS speed can be stubbed with a constant-μ estimate until Phase 5).
 - No NaN or inf in 10⁶ random-action steps (with resets on termination).
+
+**Status (2026-12-02): Phase 4 complete; gate met.**
+- Analytic tests (`tests/unit/sim/test_analytic.py`): steady-state cornering ay 4.0008 vs v²/R 4.0007 m/s² (tol 1 %), steer 0.03619 vs linear bicycle model 0.03611 rad (3 %); top speed 95.2513 vs 95.2513 m/s (0.2 %); braking 80→10 m/s 89.69 vs 89.75 m (1 %); 5 % grade g·sinθ to 1e-9 at every step of a run; bank, vertical curvature and load transfer to round-off; Euler vs RK4 at dt = 0.005 s: 0.06 m in s, 0.16 m in n after 10 s (tol 0.5 m).
+- Scripted driver on Suzuka at 90 % of the stub QSS speed: 10/10 laps for each of f1_2023 … f1_2026 (`tests/integration/test_reference_sim.py`, slow; 107.8–107.9 s for 2023–2025, 113.0 s for 2026), max |n| 2.0 m, no off-track step. Plot: `docs/media/sim/suzuka_2024_scripted.png`. The QSS speed is a stub (`scripts/env_check.py`) until Phase 5.
+- 10⁶ random-action steps, f1_2024 and f1_2026: 0 non-finite values (4291 / 4556 resets).
+- Changes made while getting there, all physics-motivated and documented in the configs: aero balance 0.45 → 0.40 (at 0.45 the car oversteered at every speed), Pacejka E 0.95 → 0.5 (peak slip 8.4° → 6.1°, matching the stated 5–7°).
+- Not met elsewhere: Monza 0/10 with the same driver (the asset's reference line runs beyond the measured edges in the chicanes, where widths are clamped; `docs/todo.md`).
 
 ---
 

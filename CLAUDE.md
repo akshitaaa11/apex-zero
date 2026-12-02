@@ -116,7 +116,7 @@ The full rules are in `AGENTS.md` §5. The essentials:
 |---|---|---|
 | Frenet frame | `track/frenet.py` | `s` ∈ [0, L) periodic, `n` > 0 to the left. Curvature `κ(s)` > 0 for left turns. |
 | Track asset | `track/asset.py` | `.npz` with `s, x, y, z, psi, kappa, grade, bank, w_left, w_right`, resampled every 1 m, plus a `meta.json` hash. |
-| Car state | `sim/vehicle.py` | `[s, n, dpsi, vx, vy, r, omega_f, omega_r]`. The sim integrates in curvilinear coordinates. |
+| Car state | `sim/vehicle.py` | `[s, n, dpsi, vx, vy, r, delta, pedal]` (actuator states last; no wheel speeds). The sim integrates in curvilinear coordinates. |
 | Actions | `env/racing_env.py` | `steer ∈ [-1,1]` → `δ = steer·δ_max`, `pedal ∈ [-1,1]` with > 0 throttle and < 0 brake. |
 | Observation | `env/observation.py` | Normalised; includes curvature, width and grade lookahead at fixed distances. |
 | Reward | `env/reward.py` | Δs progress. Off-track penalty plus termination. Small steer-rate penalty. |

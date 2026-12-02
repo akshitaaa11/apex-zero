@@ -83,6 +83,9 @@ uv run apex track inspect suzuka --debug
 # ghost
 uv run apex ghost extract --year 2024 --event Japan --session Q --driver VER --lap fastest --track suzuka
 
+# reference sim: a scripted driver laps the track (prints 10 lap results, plots speed vs s)
+uv run python scripts/env_check.py --track suzuka --era 2024 --laps 10 --plot docs/media/sim/suzuka_2024_scripted.png
+
 # calibrate and train
 uv run apex car calibrate --track suzuka --era 2024 --target-ghost VER
 uv run apex train --config configs/training/suzuka_ppo.yaml
