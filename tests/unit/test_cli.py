@@ -21,14 +21,14 @@ def _wide_console(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli.err_console, "width", 200)
 
 
-GROUPS = ["car", "qss", "export"]
+GROUPS = ["export"]
 STUBS = ["train", "eval", "compare", "clip"]
 
 
 def test_help_lists_every_command() -> None:
     result = runner.invoke(cli.app, ["--help"])
     assert result.exit_code == 0
-    for name in [*GROUPS, *STUBS, "data", "track", "ghost", "doctor"]:
+    for name in [*GROUPS, *STUBS, "data", "track", "ghost", "qss", "car", "doctor"]:
         assert name in result.output
 
 
@@ -467,3 +467,28 @@ def test_ghost_extract_ls_plot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert near.exit_code == 0, near.output
     assert runner.invoke(cli.app, ["ghost", "plot", "nope", "--track", "ell"]).exit_code == 1
     assert "no ghosts" in runner.invoke(cli.app, ["ghost", "ls", "--track", "zz"]).output
+
+
+# --- apex qss / apex car --------------------------------------------------------------------
+
+
+def test_qss_solve_and_calibrate_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from apex_zero.config.paths import resolve_paths
+    from apex_zero.track.reconstruct import track_dir
+    from tests.unit.qss.conftest import circle_asset
+
+    monkeypatch.setenv("APEX_PROCESSED_DIR", str(tmp_path / "processed"))
+    circle_asset(80.0).save(track_dir(resolve_paths(), "ring"))
+    plot = tmp_path / "qss.png"
+    out = runner.invoke(
+        cli.app, ["qss", "solve", "--track", "ring", "--line", "centre", "--plot", str(plot)]
+    )
+    assert out.exit_code == 0, out.output
+    assert "QSS lap" in out.output and plot.is_file()
+    assert runner.invoke(cli.app, ["qss", "solve", "--track", "ring", "--line", "x"]).exit_code == 1
+    assert runner.invoke(cli.app, ["qss", "solve", "--track", "nope"]).exit_code == 1
+    assert (
+        runner.invoke(cli.app, ["qss", "solve", "--track", "ring", "--era", "1999"]).exit_code == 1
+    )
+    bad = runner.invoke(cli.app, ["car", "calibrate", "--track", "ring", "--target-ghost", "VER"])
+    assert bad.exit_code == 1 and "no 2024 ghost" in bad.output

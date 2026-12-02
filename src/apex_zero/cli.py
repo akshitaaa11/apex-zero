@@ -9,6 +9,7 @@ User-facing output goes through ``rich``; diagnostics go through ``utils.logging
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import re
 import shutil
@@ -17,8 +18,9 @@ import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import typer
 from rich.console import Console
@@ -62,8 +64,6 @@ app = typer.Typer(
 # --------------------------------------------------------------------------------------------
 
 _GROUPS: dict[str, str] = {
-    "car": "Car parameters and calibration. [Phase 5]",
-    "qss": "Quasi-steady-state lap-time solver. [Phase 5]",
     "export": "Export replay bundles for the viewer. [Phase 10]",
 }
 
@@ -147,9 +147,12 @@ app.add_typer(track_app, name="track")
 #: Acceptance checks of a real-track build (IMPLEMENTATION.md Phase 2 gate).
 LENGTH_TOL_PCT = 0.5
 INSIDE_MIN_FRAC = 0.99
-#: With measured edges: the feed's reference line is a shorter path than the measured
-#: centerline (racing-line-like, docs/data.md); its length ratio must fall in this band.
+#: Feed reference line (asset v1 / ``edges.reference_line: feed``): a shorter path than the
+#: measured centerline (racing-line-like, docs/data.md); its length ratio must fall in this band.
 EDGES_LENGTH_RATIO = (0.993, 0.997)
+#: Edge-midline reference (asset v2): length / TUM centerline length within 1 +- this
+#: (AGENTS.md §6.5 length tolerance).
+MIDLINE_LENGTH_TOL = 0.002
 
 
 def _track_config_path(name: str, config: Path | None) -> Path:
@@ -253,7 +256,17 @@ def _finish_track_build(asset: TrackAsset, name: str) -> None:
     export_glb(asset, out / "track.glb")
     r = asset.report
     ratio = r.get("line_to_edges_centre_length_ratio")
-    if ratio is not None:
+    if ratio is not None and r.get("reference_line") == "edges_midline":
+        length_ok = abs(float(r["length_error_pct"] or 0.0)) <= LENGTH_TOL_PCT and (
+            abs(float(ratio) - 1.0) <= MIDLINE_LENGTH_TOL
+        )
+        length_check = (
+            "length (geometric centerline)",
+            f"{r['length_m']:.1f} m vs official {r['official_length_m']:.0f} m "
+            f"({r['length_error_pct']:+.3f} %, tol ±{LENGTH_TOL_PCT} %); vs TUM centerline "
+            f"{float(ratio):.4f} (tol ±{MIDLINE_LENGTH_TOL})",
+        )
+    elif ratio is not None:
         lo, hi = EDGES_LENGTH_RATIO
         length_ok = lo <= float(ratio) <= hi
         length_check = (
@@ -302,6 +315,47 @@ def _finish_track_build(asset: TrackAsset, name: str) -> None:
     if not (length_ok and inside_ok):
         err_console.print("[red]acceptance checks failed[/] (asset written; see docs/data.md)")
         raise typer.Exit(code=1)
+
+
+@track_app.command("drs-zones")
+def track_drs_zones(
+    name: str = typer.Argument(
+        ..., help="Track name (built asset and configs/tracks/<name>.yaml)."
+    ),
+    config: Path | None = typer.Option(None, help="Track config (overrides the default path)."),
+    min_frac: float = typer.Option(0.5, help="Open fraction that marks a 10 m bin as DRS."),
+) -> None:
+    """Derive DRS zones from the reference session's DRS channel; prints YAML for the config."""
+    from apex_zero.errors import DataUnavailableError, TrackReconstructionError
+    from apex_zero.ghosts.drs import session_drs_samples
+    from apex_zero.track.asset import TrackAsset
+    from apex_zero.track.drs import zones_from_samples
+    from apex_zero.track.reconstruct import load_track_config, resolve_sessions, track_dir
+
+    paths = resolve_paths()
+    cfg = load_track_config(_track_config_path(name, config))
+    try:
+        asset = TrackAsset.load(track_dir(paths, name))
+        (key,) = resolve_sessions(paths, [cfg.sessions.reference])
+    except (TrackReconstructionError, DataUnavailableError) as exc:
+        err_console.print(f"[red]{exc}")
+        raise typer.Exit(code=1) from exc
+    s, is_open, n_laps = session_drs_samples(paths, key, asset, cfg.window_m)
+    zones = zones_from_samples(s, is_open, asset.length, min_frac=min_frac)
+    if not zones:
+        err_console.print(f"[red]no DRS use found in {key} ({n_laps} laps)")
+        raise typer.Exit(code=1)
+    console.print(
+        f"# derived {date.today().isoformat()} from {key}: {n_laps} accurate laps, "
+        f"{len(s)} car samples, open codes 10/12/14, bins >= {min_frac:.0%} open"
+    )
+    console.print(
+        f'drs_source: "{key}, {n_laps} accurate laps, open >= {min_frac:.0%} '
+        f'(apex track drs-zones, {date.today().isoformat()})"'
+    )
+    console.print("drs_zones:")
+    for a, b in zones:
+        console.print(f"  - {{start_m: {a:.0f}, end_m: {b:.0f}}}")
 
 
 @track_app.command("inspect")
@@ -600,6 +654,195 @@ def _root(
     ),
 ) -> None:
     """APEX ZERO command-line interface."""
+
+
+# --------------------------------------------------------------------------------------------
+# apex qss / apex car (Phase 5)
+# --------------------------------------------------------------------------------------------
+
+qss_app = typer.Typer(help="Quasi-steady-state lap-time solver.", no_args_is_help=True)
+app.add_typer(qss_app, name="qss")
+car_app = typer.Typer(help="Car parameters and calibration.", no_args_is_help=True)
+app.add_typer(car_app, name="car")
+
+
+def _qss_setup(
+    track: str, era: int, car_config: Path | None, line_kind: str
+) -> tuple[Any, Any, Any, Any, Path]:
+    """Asset, track config, line, DRS flags and the car config path for ``track`` / ``era``."""
+    from apex_zero.errors import TrackReconstructionError
+    from apex_zero.qss.line_opt import QssLine, min_curvature_line
+    from apex_zero.qss.solver import drs_on_line
+    from apex_zero.track.asset import TrackAsset
+    from apex_zero.track.reconstruct import load_track_config, track_dir
+
+    paths = resolve_paths()
+    try:
+        asset = TrackAsset.load(track_dir(paths, track))
+    except TrackReconstructionError as exc:
+        err_console.print(f"[red]{exc}")
+        raise typer.Exit(code=1) from exc
+    cfg_path = _track_config_path(track, None)
+    cfg = load_track_config(cfg_path) if cfg_path.is_file() else None
+    car_path = car_config or Path("configs/cars") / f"f1_{era}.yaml"
+    if not car_path.is_file():
+        err_console.print(f"[red]no car config {car_path}")
+        raise typer.Exit(code=1)
+    if line_kind == "mincurv":
+        line = min_curvature_line(asset)
+    elif line_kind == "centre":
+        line = QssLine.centerline(asset)
+    else:
+        err_console.print("[red]--line must be 'mincurv' or 'centre'")
+        raise typer.Exit(code=1)
+    zones = [(z.start_m, z.end_m) for z in cfg.drs_zones] if cfg is not None else []
+    drs = drs_on_line(line, zones, asset.length)
+    return asset, cfg, line, drs, car_path
+
+
+@qss_app.command("solve")
+def qss_solve(
+    track: str = typer.Option(..., help="Track name (built asset)."),
+    era: int = typer.Option(2024, help="Car era: configs/cars/f1_<era>.yaml."),
+    car_config: Path | None = typer.Option(None, help="Car config (e.g. a calibrated one)."),
+    line: str = typer.Option("mincurv", help="'mincurv' (P5.2 line) or 'centre'."),
+    plot: Path | None = typer.Option(None, help="Write a speed-vs-s plot here."),
+) -> None:
+    """QSS lap time and speed profile of a car on a track."""
+    from apex_zero.qss.solver import solve_qss
+    from apex_zero.sim.params import load_car_params
+
+    asset, _, qline, drs, car_path = _qss_setup(track, era, car_config, line)
+    p = load_car_params(car_path)
+    res = solve_qss(qline, p, drs)
+    m, s = divmod(res.lap_time_s, 60)
+    console.print(
+        f"{track} {car_path}: QSS lap {int(m)}:{s:06.3f} ({res.lap_time_s:.3f} s) on the {line} "
+        f"line ({qline.length:.1f} m); v {res.v.min() * 3.6:.0f}-{res.v.max() * 3.6:.0f} km/h"
+    )
+    if plot is not None:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(11, 4))
+        ax.plot(qline.s_ref, 3.6 * res.v_lat, lw=0.6, color="0.7", label="lateral limit")
+        ax.plot(qline.s_ref, 3.6 * res.v, lw=1.2, label=f"QSS ({res.lap_time_s:.3f} s)")
+        ax.set(
+            xlabel="s (reference line) [m]",
+            ylabel="speed [km/h]",
+            ylim=(0, 400),
+            title=f"{track}, {car_path.name}: QSS on the {line} line",
+        )
+        ax.legend(loc="lower right", fontsize=8)
+        plot.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(plot, dpi=150, bbox_inches="tight")
+        console.print(f"plot: {plot}")
+
+
+@car_app.command("calibrate")
+def car_calibrate(
+    track: str = typer.Option(..., help="Track name (built asset)."),
+    era: int = typer.Option(2024, help="Car era: configs/cars/f1_<era>.yaml."),
+    target_ghost: str = typer.Option(
+        ..., help="Ghost id (e.g. 2024_Q_VER_11) or a driver code (fastest ghost of --year)."
+    ),
+    year: int | None = typer.Option(None, help="Season of the target (default: --era)."),
+    out_dir: Path = typer.Option(Path("configs/cars/calibrated"), help="Output directory."),
+    plot: Path | None = typer.Option(None, help="Write a speed-trace comparison plot here."),
+) -> None:
+    """Fit mu/aero/power scales so the QSS matches a real lap's time and speed trace (P5.3)."""
+    import numpy as np
+
+    from apex_zero.errors import GhostAlignmentError
+    from apex_zero.ghosts.ghost import Ghost, ghost_dir, list_ghosts
+    from apex_zero.qss.calibrate import SPEED_STEP_M, SpeedTrace, calibrate, write_calibrated_config
+    from apex_zero.sim.params import load_car_params
+
+    asset, _, qline, drs, car_path = _qss_setup(track, era, None, "mincurv")
+    paths = resolve_paths()
+    gid = target_ghost
+    if "_" not in gid:  # a driver code: their fastest stored ghost of the season
+        season = year or era
+        mine = [
+            m
+            for m in list_ghosts(paths.processed_dir, track)
+            if m.driver == gid.upper() and m.year == season
+        ]
+        if not mine:
+            err_console.print(f"[red]no {season} ghost of {gid} on {track} (apex ghost extract)")
+            raise typer.Exit(code=1)
+        gid = min(mine, key=lambda m: m.official_lap_time_s).id
+    try:
+        ghost = Ghost.load(ghost_dir(paths.processed_dir, track), gid)
+    except GhostAlignmentError as exc:
+        err_console.print(f"[red]{exc}")
+        raise typer.Exit(code=1) from exc
+    if ghost.meta.track_build_hash != asset.build_hash:
+        err_console.print(f"[red]{gid} was extracted on another build of {track}; re-extract it")
+        raise typer.Exit(code=1)
+    s = np.arange(0.0, asset.length, SPEED_STEP_M)
+    target = SpeedTrace(
+        s_ref=s,
+        speed=np.interp(s, ghost.s, ghost.speed),
+        lap_time_s=ghost.meta.official_lap_time_s,
+        ref_length=asset.length,
+        label=gid,
+        sha256=ghost.meta.npz_sha256,
+    )
+    car = load_car_params(car_path)
+    cal = calibrate(qline, car, target, drs)
+    cal.report["track"] = {"name": track, "build_hash": asset.build_hash}
+    stem = f"{track}_{era}"
+    report_path = out_dir / f"{stem}.calibration_report.json"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    table = Table(title=f"calibrate {car_path.name} on {track} against {gid}")
+    table.add_column("quantity")
+    table.add_column("value")
+    table.add_row("target lap", f"{target.lap_time_s:.3f} s")
+    table.add_row("QSS lap (uncalibrated)", f"{cal.report['uncalibrated_lap_time_s']:.3f} s")
+    table.add_row(
+        "QSS lap (fitted)", f"{cal.qss.lap_time_s:.3f} s ({cal.lap_time_error_pct:+.3f} %)"
+    )
+    table.add_row("speed RMS", f"{cal.speed_rms_kph:.2f} km/h")
+    for k, v in cal.scales.items():
+        flag = " (at bound)" if k in cal.report["scales_at_bound"] else ""  # type: ignore[operator]
+        table.add_row(k, f"{v:.4f}{flag}")
+    console.print(table)
+    if plot is not None:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(11, 4))
+        ax.plot(s, 3.6 * target.speed, lw=1.0, color="0.3", label=f"{gid} (telemetry)")
+        ax.plot(
+            s,
+            3.6 * cal.qss.speed_at_ref(s, asset.length),
+            lw=1.0,
+            label=f"QSS fitted ({cal.qss.lap_time_s:.3f} s, RMS {cal.speed_rms_kph:.1f} km/h)",
+        )
+        ax.set(
+            xlabel="s (reference line) [m]",
+            ylabel="speed [km/h]",
+            title=f"{track} {era}: calibration ({'accepted' if cal.accepted else 'NOT accepted'})",
+        )
+        ax.legend(loc="lower right", fontsize=8)
+        plot.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(plot, dpi=150, bbox_inches="tight")
+    if cal.accepted:
+        write_calibrated_config(cal, car_path, out_dir / f"{stem}.yaml", report_path)
+        console.print(f"[green]accepted[/]: {out_dir / f'{stem}.yaml'}, {report_path}")
+        return
+    report = dict(cal.report)
+    report_path.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
+    err_console.print(
+        "[red]NOT accepted: " + "; ".join(cal.failures) + f" (report: {report_path};"
+        " no calibrated config written)"
+    )
+    raise typer.Exit(code=1)
 
 
 # --------------------------------------------------------------------------------------------

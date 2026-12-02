@@ -1,0 +1,61 @@
+{
+  "apex_zero_version": "0.0.1",
+  "date": "2026-12-02",
+  "target": {
+    "label": "2026_Q_PIA_16",
+    "sha256": "dde2d14b350bd71a3e035087a39cae9d9cf23a61a3af86e78cdd2cea4ac4fc1f",
+    "lap_time_s": 89.132
+  },
+  "achieved_lap_time_s": 89.18909217129197,
+  "lap_time_error_pct": 0.06405350636356175,
+  "speed_rms_kph": 19.54885643973737,
+  "accepted": false,
+  "failures": [
+    "speed RMS 19.55 km/h (tol 8.0 km/h)"
+  ],
+  "scales": {
+    "mu_scale": 1.0690899620885754,
+    "cl_a_scale": 1.3235294117647058,
+    "p_max_scale": 0.785714285714286
+  },
+  "scales_at_bound": [
+    "cl_a_scale",
+    "p_max_scale"
+  ],
+  "scale_bounds": {
+    "mu_scale": [
+      0.8181818181818182,
+      1.1818181818181819
+    ],
+    "cl_a_scale": [
+      0.7352941176470589,
+      1.3235294117647058
+    ],
+    "p_max_scale": [
+      0.7857142857142857,
+      1.0714285714285714
+    ]
+  },
+  "params": {
+    "mu0": 1.7639984374461493,
+    "cl_a": 4.5,
+    "p_max": 550000.0000000002,
+    "cd_a": 1.4558823529411766,
+    "cl_a_straight": 2.1176470588235294,
+    "cd_a_straight": 0.8602941176470589
+  },
+  "uncalibrated_lap_time_s": 92.40833722869411,
+  "line": {
+    "length_m": 5814.1075455271375,
+    "kind": "min_curvature"
+  },
+  "optimizer": {
+    "evals": 122,
+    "loss": 53.84351024370465,
+    "message": "Optimization terminated successfully."
+  },
+  "track": {
+    "name": "suzuka",
+    "build_hash": "9fec83fea3c48a9078e387f684c2e4316d200f4aa66a32be467ddc5846053d82"
+  }
+}

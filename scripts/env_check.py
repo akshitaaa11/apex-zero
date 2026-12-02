@@ -38,6 +38,12 @@ The driver is deliberately simple and has no knowledge of the car beyond its geo
   ``mu = mu0``; it overestimated corner speed by ~10 % (it ignores load sensitivity), which put
   "90 %" at the grip limit.
 
+``--qss`` (P5.5 cross-check): the driver follows the QSS min-curvature line (``qss/line_opt``)
+and ``fraction`` of its QSS speed profile (``qss/solver``) instead of the stub; a lap counts for
+the cross-check if the car does not spin (|dpsi| < 0.5 rad), and the script prints the sim lap
+time against the QSS lap time (tolerance 3 %). The line touches the edges, so "offtrack"
+steps are expected there.
+
 A lap counts if the car crosses the line once more without ``offtrack`` (CG beyond an edge)
 and within ``3 x`` the stub lap time. Laps start at ``s = 0`` with seeded perturbations of the
 offset, heading and speed.
@@ -155,12 +161,19 @@ class ScriptedDriver:
     s_grid: FloatArray
     v_target: FloatArray
     dt: float
+    line_n: tuple[FloatArray, FloatArray] | None = None
     integral: float = 0.0
     n_integral: float = 0.0
     alpha_peak: float = 0.0
 
     def __post_init__(self) -> None:
         self.alpha_peak = peak_slip_angle(self.params)
+
+    def target_n(self, s: float, row: tuple[float, float, float, float, float, float]) -> float:
+        """Target offset: the given line (QSS mode) or the centerline kept off the edges."""
+        if self.line_n is None:
+            return n_line(row)
+        return float(np.interp(s % self.track.length, *self.line_n, period=self.track.length))
 
     def target_speed(self, s: float) -> float:
         return float(
@@ -177,10 +190,10 @@ class ScriptedDriver:
             u = (i + 0.5) * ld / k
             bend += (ld - u) * self.track.lookup(s + u)[0] * (ld / k)
         row_t = self.track.lookup(s + ld)
-        n_target = n_line(row_t)
+        n_target = self.target_n(s + ld, row_t)
         y_t = (n_target - n) * math.cos(dpsi) - ld * math.sin(dpsi) + bend
         row_0 = self.track.lookup(s)
-        n_err = n - n_line(row_0)
+        n_err = n - self.target_n(s, row_0)
         self.n_integral = min(max(self.n_integral + n_err * self.dt, -10.0), 10.0)
         kappa_pp = 2.0 * y_t / (ld * ld)
         delta = (
@@ -215,6 +228,7 @@ class LapResult:
     s: FloatArray
     v: FloatArray
     max_abs_n: float
+    max_abs_dpsi: float = 0.0
 
 
 def drive_lap(
@@ -224,11 +238,12 @@ def drive_lap(
     rng: np.random.Generator,
     dt: float = 0.01,
     profile: tuple[FloatArray, FloatArray] | None = None,
+    line_n: tuple[FloatArray, FloatArray] | None = None,
 ) -> LapResult:
     """One lap from ``s = 0`` at ``fraction`` of the stub QSS speed (seeded perturbations)."""
     s_grid, v_qss = profile if profile is not None else qss_stub(track, params)
     v_tgt = fraction * v_qss
-    driver = ScriptedDriver(track, params, s_grid, v_tgt, dt)
+    driver = ScriptedDriver(track, params, s_grid, v_tgt, dt, line_n=line_n)
     sim = ReferenceSim(track, params, dt)
     x = sim.reset(
         np.array(
@@ -243,26 +258,55 @@ def drive_lap(
         )
     )
     t_limit = 3.0 * float(np.sum(np.diff(np.append(s_grid, track.length)) / v_tgt))
-    ss, vs, off, max_n = [float(x[0])], [float(x[VX])], 0, 0.0
+    ss, vs, off, max_n, max_dpsi = [float(x[0])], [float(x[VX])], 0, 0.0, 0.0
     for k in range(int(t_limit / dt)):
         x, info = sim.step(driver.action(x))
         off += int(bool(info["offtrack"]))
         max_n = max(max_n, abs(float(x[N])))
+        max_dpsi = max(max_dpsi, abs(float(x[DPSI])))
         if not np.all(np.isfinite(x)):
             break
         if info["lap_crossed"]:
-            return LapResult(off == 0, (k + 1) * dt, off, np.array(ss), np.array(vs), max_n)
+            return LapResult(
+                off == 0, (k + 1) * dt, off, np.array(ss), np.array(vs), max_n, max_dpsi
+            )
         ss.append(float(x[0]))
         vs.append(float(x[VX]))
-    return LapResult(False, float("nan"), off, np.array(ss), np.array(vs), max_n)
+    return LapResult(False, float("nan"), off, np.array(ss), np.array(vs), max_n, max_dpsi)
+
+
+def qss_target(name: str, params: CarParams) -> tuple[FloatArray, FloatArray, FloatArray, float]:
+    """P5.5: the QSS speed profile and line on the min-curvature line, on the reference ``s``.
+
+    Returns:
+        ``(s_ref, v, n, lap_time_s)`` sorted by ``s_ref``.
+    """
+    from apex_zero.config.paths import resolve_paths
+    from apex_zero.qss.line_opt import min_curvature_line
+    from apex_zero.qss.solver import drs_on_line, solve_qss
+    from apex_zero.track.asset import TrackAsset
+    from apex_zero.track.reconstruct import load_track_config, track_dir
+
+    root = Path(__file__).resolve().parents[1]
+    cfg = load_track_config(root / "configs" / "tracks" / f"{name}.yaml")
+    asset = TrackAsset.load(track_dir(resolve_paths(), name))
+    line = min_curvature_line(asset)
+    zones = [(z.start_m, z.end_m) for z in cfg.drs_zones]
+    res = solve_qss(line, params, drs_on_line(line, zones, asset.length))
+    order = np.argsort(line.s_ref, kind="stable")
+    return line.s_ref[order], res.v[order], line.n[order], res.lap_time_s
 
 
 def profile_from_asset_name(name: str) -> TrackProfile:
+    """The built asset of ``name`` plus the DRS zones of ``configs/tracks/<name>.yaml``."""
     from apex_zero.config.paths import resolve_paths
     from apex_zero.track.asset import TrackAsset
-    from apex_zero.track.reconstruct import track_dir
+    from apex_zero.track.reconstruct import load_track_config, track_dir
 
-    return TrackProfile.from_asset(TrackAsset.load(track_dir(resolve_paths(), name)))
+    root = Path(__file__).resolve().parents[1]
+    cfg = load_track_config(root / "configs" / "tracks" / f"{name}.yaml")
+    zones = [(z.start_m, z.end_m) for z in cfg.drs_zones]
+    return TrackProfile.from_asset(TrackAsset.load(track_dir(resolve_paths(), name)), zones)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -273,14 +317,31 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fraction", type=float, default=0.9)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--plot", type=Path, default=None)
+    ap.add_argument(
+        "--qss",
+        action="store_true",
+        help="P5.5 cross-check: follow the QSS min-curvature line and profile",
+    )
+    ap.add_argument("--car", type=Path, default=None, help="car config (default f1_<era>)")
     a = ap.parse_args(argv)
     root = Path(__file__).resolve().parents[1]
-    params = load_car_params(root / "configs" / "cars" / f"f1_{a.era}.yaml")
+    params = load_car_params(a.car or root / "configs" / "cars" / f"f1_{a.era}.yaml")
     track = profile_from_asset_name(a.track)
-    profile = qss_stub(track, params)
-    stub_time = float(np.sum(1.0 / profile[1]))
+    line_n = None
+    if a.qss:
+        s_ref, v_q, n_q, stub_time = qss_target(a.track, params)
+        profile = (s_ref, v_q)
+        line_n = (s_ref, n_q)
+        kind = "QSS"
+    else:
+        profile = qss_stub(track, params)
+        stub_time = float(np.sum(1.0 / profile[1]))
+        kind = "stub QSS"
     rng = np.random.default_rng(a.seed)
-    results = [drive_lap(track, params, a.fraction, rng, profile=profile) for _ in range(a.laps)]
+    results = [
+        drive_lap(track, params, a.fraction, rng, profile=profile, line_n=line_n)
+        for _ in range(a.laps)
+    ]
     ok = sum(r.completed for r in results)
     for i, r in enumerate(results):
         sys.stdout.write(
@@ -288,9 +349,22 @@ def main(argv: list[str] | None = None) -> int:
             f"offtrack steps {r.offtrack_steps}, max |n| {r.max_abs_n:.2f} m\n"
         )
     sys.stdout.write(
-        f"{ok}/{a.laps} laps completed at {a.fraction:.0%} of the stub QSS speed "
-        f"(stub lap {stub_time:.2f} s, {a.track}, f1_{a.era})\n"
+        f"{ok}/{a.laps} laps completed at {a.fraction:.0%} of the {kind} speed "
+        f"({kind} lap {stub_time:.3f} s, {a.track}, f1_{a.era})\n"
     )
+    if a.qss:
+        # P5.5: a lap counts for the cross-check if the car did not spin (|dpsi| < 0.5 rad);
+        # "offtrack" (centre beyond an edge) is reported but expected: the line touches them
+        clean = [r for r in results if np.isfinite(r.lap_time_s) and r.max_abs_dpsi < 0.5]
+        sys.stdout.write(f"P5.5: {len(clean)}/{len(results)} laps without a spin\n")
+        if clean:
+            t_sim = float(np.median([r.lap_time_s for r in clean]))
+            sys.stdout.write(
+                f"P5.5 cross-check: sim {t_sim:.3f} s vs QSS {stub_time:.3f} s "
+                f"({100 * (t_sim / stub_time - 1):+.2f} %, tol 3 %); vs the followed profile "
+                f"{stub_time / a.fraction:.3f} s "
+                f"({100 * (t_sim * a.fraction / stub_time - 1):+.2f} %)\n"
+            )
     if a.plot is not None:
         import matplotlib
 
