@@ -1,0 +1,57 @@
+# F1 2023 (ground-effect rules, 2022-2025). Public-domain-level estimates, NOT team data.
+# Every value is SI; min/max is the plausible range (Phase 5 calibration must stay inside it).
+# Sources: FIA Technical Regulations (dimensions, minimum mass), published estimates of
+# power and aero; anything else is an engineering guess and says so.
+schema_version: 1
+era: 2023
+description: "F1 2023 car, qualifying trim (low fuel). Estimates; calibrate per track (Phase 5)."
+active_aero: false
+params:
+  # Regulation minimum 798 kg incl. driver, without fuel; ~7 kg of qualifying fuel.
+  mass: {value: 805.0, min: 798.0, max: 830.0}
+  # Regulations cap the wheelbase at 3.6 m; most cars run at or near it.
+  wheelbase: {value: 3.6, min: 3.4, max: 3.6}
+  # Front weight share ~45.5 % (regulation minimum front axle share ~44-45 %): lr = 0.455 L.
+  lf: {value: 1.962, min: 1.85, max: 2.05}
+  lr: {value: 1.638, min: 1.55, max: 1.75}
+  # Guess: low floor, heavy items low.
+  h_cg: {value: 0.28, min: 0.24, max: 0.35}
+  # Guess, scaled from published single-seater estimates (~m (L/2)^2 * 0.35).
+  iz: {value: 1100.0, min: 900.0, max: 1400.0}
+  # Wheel-centre track (overall width max 2.0 m).
+  track_width: {value: 1.65, min: 1.55, max: 1.75}
+  # Simplified Pacejka lateral: peak at 6.1 deg of slip (typical racing slick: 5-7 deg).
+  tyre_b: {value: 12.0, min: 8.0, max: 16.0}
+  tyre_c: {value: 1.9, min: 1.5, max: 2.1}
+  tyre_e: {value: 0.5, min: -0.5, max: 0.9}
+  # Peak mu at the nominal load; slicks on a rubbered track.
+  mu0: {value: 1.7, min: 1.4, max: 2.0}
+  # mu(Fz) = mu0 (1 - k (Fz - Fz0)/Fz0); grip grows less than load.
+  load_sensitivity: {value: 0.15, min: 0.05, max: 0.3}
+  # Nominal load per tyre (static ~2 kN plus mid-speed downforce).
+  fz0: {value: 4000.0, min: 3000.0, max: 5000.0}
+  # ~1.8x weight of downforce at 250 km/h.
+  cl_a: {value: 4.8, min: 3.5, max: 6.0}
+  # Medium-downforce drag; with p_max gives ~340 km/h without DRS (DRS is not modelled).
+  cd_a: {value: 1.35, min: 1.0, max: 1.7}
+  # Front share of downforce, behind the 45.5 % static weight share. With one tyre set on both
+  # axles and load sensitivity, the rear axle (more load, lower mu) saturates first unless the
+  # aero load sits further back: at 0.45 the car oversteers at every speed (understeer
+  # gradient -0.02..-0.03 mrad per m/s^2, 20-80 m/s); at 0.40 it understeers mildly
+  # (+0.03..+0.09), as racing cars are set up. Real cars also get this from wider rear tyres.
+  aero_balance: {value: 0.40, min: 0.36, max: 0.46}
+  rho: {value: 1.2, min: 1.1, max: 1.25}
+  # ~1000 hp at the crank (ICE ~560 kW + MGU-K 120 kW), ~95 % to the wheels.
+  p_max: {value: 700000.0, min: 600000.0, max: 780000.0}
+  # Enough to lock the tyres at most speeds (brake-limited only at the top end).
+  f_brake_max: {value: 45000.0, min: 35000.0, max: 60000.0}
+  brake_bias: {value: 0.56, min: 0.52, max: 0.62}
+  # Road-wheel lock ~20 deg (tightest hairpins ~10-15 m radius).
+  delta_max: {value: 0.35, min: 0.25, max: 0.45}
+  # Guess: ~10 rad/s at the hands through a ~10:1 rack.
+  delta_rate_max: {value: 1.0, min: 0.5, max: 2.0}
+  # Numerical, not physical: below ~9 m/s the explicit Euler yaw mode at dt = 0.01 s is
+  # unstable with these tyres (sim/tyre.py); cars on track are almost never this slow.
+  v_min: {value: 10.0, min: 5.0, max: 15.0}
+  tau_steer: {value: 0.05, min: 0.02, max: 0.1}
+  tau_pedal: {value: 0.05, min: 0.02, max: 0.15}
