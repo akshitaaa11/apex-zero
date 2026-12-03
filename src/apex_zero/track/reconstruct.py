@@ -19,7 +19,10 @@ laps) of the given sessions from the processed cache and calls :func:`reconstruc
 5. Heading and curvature from the final line; validation report.
 
 The report records the length error against ``official_length_m`` and, for each driver's
-fastest accurate lap, the fraction of samples inside ``[-w_right, w_left]``.
+fastest accurate lap, the fraction of samples inside the track limit (the P7.4 rule: up to
+``TRACK_LIMIT_HALF_CAR_M`` beyond a measured edge; the strict fraction is reported too). The
+build hash covers the config, the input files and the source of the reconstruction modules
+(``code_versions``).
 """
 
 from __future__ import annotations
@@ -68,6 +71,35 @@ __all__ = [
 
 log = get_logger(__name__)
 FloatArray = NDArray[np.float64]
+
+
+#: The P7.4 track limit: a position counts as inside up to half a car width beyond the measured
+#: edge (the car still has wheels on track). 1.0 m: the build check uses 2024 positions, and
+#: 2022-2025 cars are 2.0 m wide (2026: 1.9 m).
+TRACK_LIMIT_HALF_CAR_M: float = 1.0
+
+#: Modules whose code shapes the asset; their source hashes are part of the build hash, so a
+#: reconstruction change gives a new hash (and ghosts extracted on the old build are stale).
+_CODE_MODULES: tuple[str, ...] = (
+    "track/reconstruct.py",
+    "track/centerline.py",
+    "track/edges.py",
+    "track/width.py",
+    "track/elevation.py",
+    "track/frenet.py",
+    "track/asset.py",
+    "data/tumftm.py",
+)
+
+
+def code_versions() -> dict[str, str]:
+    """sha256 (first 16 hex digits) of each reconstruction module's source."""
+    root = Path(__file__).resolve().parents[1]
+    out = {}
+    for rel in _CODE_MODULES:
+        f = root / rel
+        out[rel] = hashlib.sha256(f.read_bytes()).hexdigest()[:16] if f.is_file() else "missing"
+    return out
 
 
 def load_track_config(path: Path) -> TrackConfig:
@@ -408,14 +440,16 @@ def reconstruct(
             or lap.t_end - lap.t_start < laps[best[drv]].t_end - laps[best[drv]].t_start
         ):
             best[drv] = i
-    inside, total = 0, 0
+    inside, inside_strict, total = 0, 0, 0
     for i in best.values():
         s_l, n_l, _ = proj[i]
         lap = laps[i]
         sel = (lap.t >= lap.t_start) & (lap.t <= lap.t_end) & np.isfinite(s_l)
         wl = interp_periodic(line.s, w_left, s_l[sel], line.length)
         wr = interp_periodic(line.s, w_right, s_l[sel], line.length)
-        inside += int(np.sum((n_l[sel] <= wl) & (n_l[sel] >= -wr)))
+        tol = TRACK_LIMIT_HALF_CAR_M
+        inside += int(np.sum((n_l[sel] <= wl + tol) & (n_l[sel] >= -wr - tol)))
+        inside_strict += int(np.sum((n_l[sel] <= wl) & (n_l[sel] >= -wr)))
         total += int(sel.sum())
     valid_frac = float(np.mean(np.isfinite(s_all)))
     # DRS zones are track facts derived after the build, not reconstruction inputs
@@ -427,6 +461,7 @@ def reconstruct(
                 "apex_zero": __version__,
                 "config": params,
                 "inputs": sorted(input_hashes),
+                "code": code_versions(),
             },
             sort_keys=True,
         ).encode()
@@ -436,6 +471,8 @@ def reconstruct(
         "official_length_m": config.official_length_m,
         "length_error_pct": 100 * (line.length / config.official_length_m - 1),
         "fastest_laps_inside_frac": inside / total if total else float("nan"),
+        "fastest_laps_inside_strict_frac": inside_strict / total if total else float("nan"),
+        "track_limit_half_car_m": TRACK_LIMIT_HALF_CAR_M,
         "fastest_laps_samples": total,
         "n_laps": len(laps),
         "n_samples": int(len(s_all)),

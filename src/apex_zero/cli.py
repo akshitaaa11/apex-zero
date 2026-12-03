@@ -289,9 +289,10 @@ def _finish_track_build(asset: TrackAsset, name: str) -> None:
     table.add_column("result")
     table.add_row(*length_check, "[green]pass" if length_ok else "[red]FAIL")
     table.add_row(
-        "fastest laps inside bounds",
-        f"{100 * float(r['fastest_laps_inside_frac'] or 0):.2f} %"
-        f" (min {100 * INSIDE_MIN_FRAC:.0f} %)",
+        "fastest laps inside the track limit",
+        f"{100 * float(r['fastest_laps_inside_frac'] or 0):.2f} % within edge + "
+        f"{r.get('track_limit_half_car_m', 0.0)} m (min {100 * INSIDE_MIN_FRAC:.0f} %); "
+        f"strict {100 * float(r.get('fastest_laps_inside_strict_frac') or 0):.2f} %",
         "[green]pass" if inside_ok else "[red]FAIL",
     )
     table.add_row(
@@ -794,6 +795,12 @@ def car_calibrate(
     car = load_car_params(car_path)
     cal = calibrate(qline, car, target, drs)
     cal.report["track"] = {"name": track, "build_hash": asset.build_hash}
+    from apex_zero.qss.calibrate import segment_breakdown
+
+    segments = segment_breakdown(
+        s, target.speed, cal.qss.speed_at_ref(s, asset.length), asset.at("kappa", s)
+    )
+    cal.report["segments"] = segments
     stem = f"{track}_{era}"
     report_path = out_dir / f"{stem}.calibration_report.json"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -810,6 +817,20 @@ def car_calibrate(
         flag = " (at bound)" if k in cal.report["scales_at_bound"] else ""  # type: ignore[operator]
         table.add_row(k, f"{v:.4f}{flag}")
     console.print(table)
+    seg_table = Table(title="where the speed-trace error is (largest shares first)")
+    for col in ("segment", "s [m]", "v_min ghost/QSS [km/h]", "mean err", "RMS", "share", "dt [s]"):
+        seg_table.add_column(col)
+    for d in sorted(segments, key=lambda d: -float(d["share"]))[:10]:
+        seg_table.add_row(
+            str(d["kind"]),
+            f"{d['s0']:.0f}-{d['s1']:.0f}",
+            f"{d['v_min_ghost_kph']:.0f} / {d['v_min_qss_kph']:.0f}",
+            f"{d['mean_err_kph']:+.1f}",
+            f"{d['rms_err_kph']:.1f}",
+            f"{100 * float(d['share']):.1f} %",
+            f"{d['dt_s']:+.3f}",
+        )
+    console.print(seg_table)
     if plot is not None:
         import matplotlib
 
