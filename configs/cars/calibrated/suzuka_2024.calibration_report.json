@@ -1,21 +1,21 @@
 {
   "apex_zero_version": "0.0.1",
-  "date": "2026-12-02",
+  "date": "2026-12-03",
   "target": {
     "label": "2024_Q_VER_11",
     "sha256": "17c22f9d4258a11762fc7b5c37dabfe9c01685f6fad18867c4342f5d1a8b3763",
     "lap_time_s": 88.197
   },
-  "achieved_lap_time_s": 88.21182864520645,
-  "lap_time_error_pct": 0.01681309478377911,
-  "speed_rms_kph": 12.670848977376217,
+  "achieved_lap_time_s": 88.20629936612622,
+  "lap_time_error_pct": 0.010543857643926869,
+  "speed_rms_kph": 12.922870611551295,
   "accepted": false,
   "failures": [
-    "speed RMS 12.67 km/h (tol 8.0 km/h)"
+    "speed RMS 12.92 km/h (tol 8.0 km/h)"
   ],
   "scales": {
-    "mu_scale": 1.0338750720844319,
-    "cl_a_scale": 1.2405997960947772,
+    "mu_scale": 1.1609892460340179,
+    "cl_a_scale": 1.0620251007617185,
     "p_max_scale": 0.8571428571428571
   },
   "scales_at_bound": [
@@ -36,25 +36,26 @@
     ]
   },
   "params": {
-    "mu0": 1.757587622543534,
-    "cl_a": 5.95487902125493,
+    "mu0_f": 1.9736817182578303,
+    "mu0_r": 1.9736817182578303,
+    "cl_a": 5.097720483656249,
     "p_max": 600000.0,
-    "cd_a": 1.6748097247279494,
-    "cl_a_straight": 5.95487902125493,
-    "cd_a_straight": 1.6748097247279494
+    "cd_a": 1.4337338860283202,
+    "cl_a_straight": 5.097720483656249,
+    "cd_a_straight": 1.4337338860283202
   },
-  "uncalibrated_lap_time_s": 87.8986611605473,
+  "uncalibrated_lap_time_s": 90.66888139490858,
   "line": {
     "length_m": 5814.1075455271375,
     "kind": "min_curvature"
   },
   "optimizer": {
-    "evals": 107,
-    "loss": 22.584468945581502,
+    "evals": 125,
+    "loss": 23.487236566882643,
     "message": "Optimization terminated successfully."
   },
   "track": {
     "name": "suzuka",
-    "build_hash": "9fec83fea3c48a9078e387f684c2e4316d200f4aa66a32be467ddc5846053d82"
+    "build_hash": "476323e0497d7033a61bf52b0fce6b2c572708ecc37da41d888e216106ef4c27"
   }
 }

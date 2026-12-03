@@ -2,7 +2,7 @@
 # FIA targets, NOT measured data: no 2026 telemetry existed when this was written, so treat
 # every value as provisional until it is calibrated (Phase 5).
 # Every value is SI; min/max is the plausible range.
-schema_version: 2
+schema_version: 3
 era: 2026
 description: "F1 2026 car, qualifying trim. Provisional estimates from the FIA's published targets."
 # Active aero: a high-downforce cornering mode and a low-drag straight mode, switched by a
@@ -21,13 +21,20 @@ params:
   iz: {value: 1000.0, min: 800.0, max: 1300.0}
   # Overall width max 1.9 m (down 0.1 m).
   track_width: {value: 1.6, min: 1.5, max: 1.7}
-  tyre_b: {value: 12.0, min: 8.0, max: 16.0}
+  # Same stiffness factor front and rear: no public basis to separate them.
+  tyre_b_f: {value: 12.0, min: 8.0, max: 16.0}
+  tyre_b_r: {value: 12.0, min: 8.0, max: 16.0}
   tyre_c: {value: 1.9, min: 1.5, max: 2.1}
   tyre_e: {value: 0.5, min: -0.5, max: 0.9}
   # Narrower tyres (front -25 mm, rear -30 mm): slightly less peak grip (guess).
-  mu0: {value: 1.65, min: 1.35, max: 1.95}
+  mu0_f: {value: 1.65, min: 1.35, max: 1.95}
+  mu0_r: {value: 1.65, min: 1.35, max: 1.95}
   load_sensitivity: {value: 0.15, min: 0.05, max: 0.3}
-  fz0: {value: 3800.0, min: 2800.0, max: 4800.0}
+  # Nominal load per tyre scales with tread width: front 280 mm, rear 375 mm (x1.34).
+  # Load sensitivity is relative to fz0, so the wider rear loses less grip at its higher load
+  # (the reason for per-axle parameters: with one set the more loaded rear saturated first).
+  fz0_f: {value: 3250, min: 2390, max: 4110}
+  fz0_r: {value: 4350, min: 3210, max: 5490}
   # Cornering mode: FIA target ~30 % less downforce than 2025.
   cl_a: {value: 3.4, min: 2.5, max: 4.5}
   cd_a: {value: 1.1, min: 0.8, max: 1.5}
@@ -36,17 +43,22 @@ params:
   cd_a_straight: {value: 0.65, min: 0.45, max: 0.9}
   # Straight where the radius exceeds ~500 m.
   active_aero_kappa_max: {value: 0.002, min: 0.001, max: 0.005}
-  # Front share of downforce, behind the 45.5 % static weight share. With one tyre set on both
-  # axles and load sensitivity, the rear axle (more load, lower mu) saturates first unless the
-  # aero load sits further back: at 0.45 the car oversteers at every speed (understeer
-  # gradient -0.02..-0.03 mrad per m/s^2, 20-80 m/s); at 0.40 it understeers mildly
-  # (+0.03..+0.09), as racing cars are set up. Real cars also get this from wider rear tyres.
-  aero_balance: {value: 0.40, min: 0.36, max: 0.46}
+  # Front share of downforce. Criterion (2026-12-03, after per-axle tyres): the most forward
+  # balance with a positive understeer gradient >= +0.01 mrad per m/s^2 at every speed from
+  # 20 to 80 m/s (stable, mildly understeering; linear bicycle model with these tyres): here
+  # +0.011..+0.016, axle lateral capacities within 3 % of each other. With one tyre set it had to be
+  # 0.40 for stability, which left the front axle limiting (capacity ratio 0.87).
+  aero_balance: {value: 0.46, min: 0.40, max: 0.50}
   rho: {value: 1.2, min: 1.1, max: 1.25}
   # ICE ~400 kW + MGU-K 350 kW (50/50 split). ASSUMPTION: modelled as constant peak power. The
   # real car is energy-limited (full electric deployment for only part of a lap); the sim
   # has no energy store, so this overstates straight-line speed until calibration scales it.
   p_max: {value: 700000.0, min: 550000.0, max: 750000.0}
+  # ERS (QSS deployment model only): MGU-K 350 kW (~330 kW at the wheels). Deployable
+  # energy per lap ~8.5 MJ (FIA target for recovery; provisional). This is the 2026 energy limit
+  # the p_max comment above refers to.
+  p_ers: {value: 330000.0, min: 300000.0, max: 350000.0}
+  e_ers_lap: {value: 8500000.0, min: 7000000.0, max: 9000000.0}
   f_brake_max: {value: 45000.0, min: 35000.0, max: 60000.0}
   brake_bias: {value: 0.56, min: 0.52, max: 0.62}
   delta_max: {value: 0.35, min: 0.25, max: 0.45}

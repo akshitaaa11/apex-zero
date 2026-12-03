@@ -3,7 +3,7 @@
 Every parameter is ``{value, min, max}`` in SI units. ``min``/``max`` are the physically
 plausible range for the era; Phase 5 calibration must keep every fitted value inside it.
 Loaded with :func:`apex_zero.sim.params.load_car_params` (YAML parsing lives outside L0).
-Schema version 2 (v2 adds DRS); change it only with a version bump and a
+Schema version 3 (v2 adds DRS; v3 per-axle tyres and ERS); change it only with a version bump and a
 ``docs/migrations.md`` note.
 """
 
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = ["CAR_SCHEMA_VERSION", "CarConfig", "CarParamsSpec", "ParamSpec"]
 
-CAR_SCHEMA_VERSION: int = 2
+CAR_SCHEMA_VERSION: int = 3
 
 
 class _Frozen(BaseModel):
@@ -44,17 +44,22 @@ class CarParamsSpec(_Frozen):
     h_cg: ParamSpec
     iz: ParamSpec
     track_width: ParamSpec
-    tyre_b: ParamSpec
+    tyre_b_f: ParamSpec
+    tyre_b_r: ParamSpec
     tyre_c: ParamSpec
     tyre_e: ParamSpec
-    mu0: ParamSpec
+    mu0_f: ParamSpec
+    mu0_r: ParamSpec
     load_sensitivity: ParamSpec
-    fz0: ParamSpec
+    fz0_f: ParamSpec
+    fz0_r: ParamSpec
     cl_a: ParamSpec
     cd_a: ParamSpec
     aero_balance: ParamSpec
     rho: ParamSpec
     p_max: ParamSpec
+    p_ers: ParamSpec
+    e_ers_lap: ParamSpec
     f_brake_max: ParamSpec
     brake_bias: ParamSpec
     delta_max: ParamSpec
@@ -92,6 +97,8 @@ class CarConfig(_Frozen):
             )
         if not self.active_aero and any(x is not None for x in aa):
             raise ValueError("straight-mode aero values given but active_aero is false")
+        if p.p_ers.value > p.p_max.value:
+            raise ValueError("p_ers (electric share) cannot exceed p_max")
         if self.drs and self.active_aero:
             raise ValueError("drs and active_aero are exclusive (2026 replaced DRS)")
         if self.drs != (p.drs_cd_a_reduction is not None):

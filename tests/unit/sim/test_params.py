@@ -35,15 +35,23 @@ def test_only_2023_onwards() -> None:
 
 @pytest.mark.parametrize("era", ERAS)
 def test_configs_understeer(era: int) -> None:
-    """The aero balance comment in the configs: understeer gradient > 0 at 20-80 m/s."""
+    """The aero balance criterion in the configs: understeer gradient >= +0.01 mrad per m/s^2
+    at 20-80 m/s, and the balance is the most forward one that satisfies it (0.005 steps)."""
     p = load_car_params(REPO / "configs" / "cars" / f"f1_{era}.yaml")
-    for v in (20.0, 40.0, 60.0, 80.0):
-        down = 0.5 * p.rho * p.cl_a * v * v
-        fzf = p.mass * G * p.lr / p.wheelbase + p.aero_balance * down
-        fzr = p.mass * G * p.lf / p.wheelbase + (1 - p.aero_balance) * down
-        cf = p.tyre_b * p.tyre_c * mu_of_load(fzf / 2, p) * fzf
-        cr = p.tyre_b * p.tyre_c * mu_of_load(fzr / 2, p) * fzr
-        assert p.mass / p.wheelbase * (p.lr / cf - p.lf / cr) > 0, v
+
+    def min_gradient(q: CarParams) -> float:
+        out = []
+        for v in (20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0):
+            down = 0.5 * q.rho * q.cl_a * v * v
+            fzf = q.mass * G * q.lr / q.wheelbase + q.aero_balance * down
+            fzr = q.mass * G * q.lf / q.wheelbase + (1 - q.aero_balance) * down
+            cf = q.tyre_b_f * q.tyre_c * mu_of_load(fzf / 2, q.tyre_f) * fzf
+            cr = q.tyre_b_r * q.tyre_c * mu_of_load(fzr / 2, q.tyre_r) * fzr
+            out.append(q.mass / q.wheelbase * (q.lr / cf - q.lf / cr) * 1e3)
+        return min(out)
+
+    assert min_gradient(p) >= 0.01
+    assert min_gradient(p.replace(aero_balance=p.aero_balance + 0.005)) < 0.01
 
 
 def _raw() -> dict[str, object]:
@@ -76,8 +84,13 @@ def test_config_validation() -> None:
 
 
 def test_carparams_checks_and_replace(car: CarParams, tmp_path: Path) -> None:
-    q = car.replace(mu0=1.5)
-    assert q.mu0 == 1.5 and q.bounds == car.bounds and q.mass == car.mass
+    q = car.replace(mu0_f=1.5)
+    assert (
+        q.mu0_f == q.tyre_f.mu0 == 1.5
+        and q.tyre_r.mu0 == car.mu0_r
+        and q.bounds == car.bounds
+        and q.mass == car.mass
+    )
     with pytest.raises(ValueError, match="mass"):
         car.replace(mass=0.0)
     with pytest.raises(ValueError, match="wheelbase"):

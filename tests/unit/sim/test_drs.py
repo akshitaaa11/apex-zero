@@ -95,7 +95,7 @@ def test_no_driver_aids_in_the_sim(car: CarParams) -> None:
     track = TrackProfile.uniform(5000.0)
     x = np.array([0.0, 0.0, 0.0, 15.0, 0.0, 0.0, 0.0, 1.0])
     x_dot, aux = derivatives(x, 0.0, 1.0, track, car)
-    limit = mu_of_load(aux.fz_r / 2, car) * aux.fz_r
+    limit = mu_of_load(aux.fz_r / 2, car.tyre_r) * aux.fz_r
     assert car.p_max / 15.0 > 1.5 * limit  # demand well beyond grip
     drag = 0.5 * car.rho * car.cd_a * 15.0**2
     assert x_dot[3] * car.mass == pytest.approx(limit - drag, rel=1e-9)

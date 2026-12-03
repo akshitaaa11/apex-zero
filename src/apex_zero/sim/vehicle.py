@@ -260,13 +260,13 @@ def derivatives(
     alpha_f, alpha_r = slip_angles(vx, vy, r, delta, p)
     cdl, sdl = math.cos(delta), math.sin(delta)
 
-    fxf, fyf = axle_forces(alpha_f, fxf_d, fz_f0, p)
-    fxr, _ = axle_forces(alpha_r, fxr_d, fz_r0, p)
+    fxf, fyf = axle_forces(alpha_f, fxf_d, fz_f0, p.tyre_f)
+    fxr, _ = axle_forces(alpha_r, fxr_d, fz_r0, p.tyre_r)
     dfz = p.h_cg * (fxf * cdl - fyf * sdl + fxr) / p.wheelbase
     fz_f = max(fz_f0 - dfz, 0.0)
     fz_r = max(fz_r0 + dfz, 0.0)
-    fxf, fyf = axle_forces(alpha_f, fxf_d, fz_f, p)
-    fxr, fyr = axle_forces(alpha_r, fxr_d, fz_r, p)
+    fxf, fyf = axle_forces(alpha_f, fxf_d, fz_f, p.tyre_f)
+    fxr, fyr = axle_forces(alpha_r, fxr_d, fz_r, p.tyre_r)
 
     fy_front = fxf * sdl + fyf * cdl
     ax = (fxf * cdl - fyf * sdl + fxr - drag) / p.mass

@@ -56,8 +56,8 @@ def test_steady_state_cornering(car: CarParams, env_check: ModuleType) -> None:
         car.mass * G * car.lf / car.wheelbase
         + (1 - car.aero_balance) * 0.5 * car.rho * car.cl_a * vx**2
     )
-    cf = car.tyre_b * car.tyre_c * mu_of_load(fzf / 2, car) * fzf
-    cr = car.tyre_b * car.tyre_c * mu_of_load(fzr / 2, car) * fzr
+    cf = car.tyre_b_f * car.tyre_c * mu_of_load(fzf / 2, car.tyre_f) * fzf
+    cr = car.tyre_b_r * car.tyre_c * mu_of_load(fzr / 2, car.tyre_r) * fzr
     delta_lin = car.wheelbase / r_path + car.mass / car.wheelbase * (car.lr / cf - car.lf / cr) * ay
     print(f"steer {np.mean(deltas):.5f} rad vs linear model {delta_lin:.5f} rad")
     assert float(np.mean(deltas)) == pytest.approx(delta_lin, rel=0.03)
@@ -87,8 +87,8 @@ def test_braking_distance(car: CarParams) -> None:
         x, _ = sim.step(np.array([0.0, -1.0]))
     f = (v1 - x[3]) / (x_prev[3] - x[3])  # interpolate the crossing of v1
     dist = x_prev[0] + (1 - f) * (x[0] - x_prev[0])
-    k = p.mu0 * p.cl_a + p.cd_a
-    c = p.rho * k / (2 * p.mu0 * p.mass * G)
+    k = p.mu0_f * p.cl_a + p.cd_a  # mu0_f == mu0_r in the configs
+    c = p.rho * k / (2 * p.mu0_f * p.mass * G)
     d_exact = p.mass / (p.rho * k) * math.log((1 + c * v0**2) / (1 + c * v1**2))
     print(f"braking {v0:.0f}->{v1:.0f} m/s: {dist:.2f} m vs analytic {d_exact:.2f} m")
     assert dist == pytest.approx(d_exact, rel=0.01)

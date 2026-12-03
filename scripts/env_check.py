@@ -83,7 +83,8 @@ def peak_slip_angle(p: CarParams) -> float:
     from apex_zero.sim.tyre import pacejka_lateral
 
     a = np.linspace(1e-4, 0.5, 5000)
-    return float(a[np.argmax([pacejka_lateral(float(x), p.fz0, p) for x in a])])
+    t = p.tyre_f  # the front limits steering
+    return float(a[np.argmax([pacejka_lateral(float(x), t.fz0, t) for x in a])])
 
 
 def axle_grip(p: CarParams, v: FloatArray, cl_a: FloatArray) -> tuple[FloatArray, FloatArray]:
@@ -93,8 +94,9 @@ def axle_grip(p: CarParams, v: FloatArray, cl_a: FloatArray) -> tuple[FloatArray
     down = 0.5 * p.rho * cl_a * v * v
     fzf = p.mass * G * p.lr / p.wheelbase + p.aero_balance * down
     fzr = p.mass * G * p.lf / p.wheelbase + (1.0 - p.aero_balance) * down
-    mu = np.vectorize(lambda f: mu_of_load(float(f), p))
-    return mu(fzf / 2) * fzf, mu(fzr / 2) * fzr
+    mu_f = np.vectorize(lambda f: mu_of_load(float(f), p.tyre_f))
+    mu_r = np.vectorize(lambda f: mu_of_load(float(f), p.tyre_r))
+    return mu_f(fzf / 2) * fzf, mu_r(fzr / 2) * fzr
 
 
 def qss_stub(track: TrackProfile, p: CarParams, ds: float = 1.0) -> tuple[FloatArray, FloatArray]:

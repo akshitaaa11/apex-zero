@@ -17,25 +17,26 @@ from tests.unit.sim.conftest import REPO
 
 
 def test_load_sensitivity(car: CarParams) -> None:
-    assert mu_of_load(car.fz0, car) == pytest.approx(car.mu0)
-    assert mu_of_load(2 * car.fz0, car) == pytest.approx(car.mu0 * (1 - car.load_sensitivity))
-    assert mu_of_load(1e9, car) == pytest.approx(MU_FLOOR * car.mu0)
+    t = car.tyre_f
+    assert car.tyre_r.fz0 > t.fz0  # wider rear tyres
+    assert mu_of_load(t.fz0, t) == pytest.approx(t.mu0)
+    assert mu_of_load(2 * t.fz0, t) == pytest.approx(t.mu0 * (1 - t.load_sensitivity))
+    assert mu_of_load(1e9, t) == pytest.approx(MU_FLOOR * t.mu0)
 
 
 def test_pacejka_shape(car: CarParams) -> None:
+    t = car.tyre_f
     a = np.linspace(1e-4, 0.5, 5000)
-    f = np.array([pacejka_lateral(float(x), car.fz0, car) for x in a])
-    assert pacejka_lateral(0.0, car.fz0, car) == 0.0
-    assert pacejka_lateral(-0.05, car.fz0, car) == pytest.approx(
-        -pacejka_lateral(0.05, car.fz0, car)
-    )
-    assert f.max() == pytest.approx(car.mu0 * car.fz0, rel=1e-4)  # D = mu Fz for C > 1
+    f = np.array([pacejka_lateral(float(x), t.fz0, t) for x in a])
+    assert pacejka_lateral(0.0, t.fz0, t) == 0.0
+    assert pacejka_lateral(-0.05, t.fz0, t) == pytest.approx(-pacejka_lateral(0.05, t.fz0, t))
+    assert f.max() == pytest.approx(t.mu0 * t.fz0, rel=1e-4)  # D = mu Fz for C > 1
     assert math.degrees(a[f.argmax()]) == pytest.approx(6.1, abs=0.2)  # config comment
     # small-angle slope is the cornering stiffness B C D
-    assert pacejka_lateral(1e-5, car.fz0, car) / 1e-5 == pytest.approx(
-        car.tyre_b * car.tyre_c * car.mu0 * car.fz0, rel=1e-3
+    assert pacejka_lateral(1e-5, t.fz0, t) / 1e-5 == pytest.approx(
+        t.tyre_b * t.tyre_c * t.mu0 * t.fz0, rel=1e-3
     )
-    assert pacejka_lateral(0.1, 0.0, car) == 0.0
+    assert pacejka_lateral(0.1, 0.0, t) == 0.0
 
 
 @settings(max_examples=200, deadline=None)
@@ -48,22 +49,22 @@ def test_friction_ellipse(alpha: float, fx: float, fz: float) -> None:
     from apex_zero.sim.params import load_car_params
 
     car = load_car_params(REPO / "configs" / "cars" / "f1_2024.yaml")
-    fxa, fya = axle_forces(alpha, fx, fz, car)
+    fxa, fya = axle_forces(alpha, fx, fz, car.tyre_r)
     if fz == 0.0:
         assert (fxa, fya) == (0.0, 0.0)
         return
-    f_max = mu_of_load(fz / 2, car) * fz
+    f_max = mu_of_load(fz / 2, car.tyre_r) * fz
     assert (fxa / f_max) ** 2 + (fya / f_max) ** 2 <= 1.0 + 1e-9
     assert abs(fxa) <= abs(fx) + 1e-9 and math.copysign(1, fxa) == math.copysign(1, fx) or fxa == 0
 
 
 def test_axle_longitudinal_priority(car: CarParams) -> None:
     fz = 8000.0
-    f_max = mu_of_load(fz / 2, car) * fz
-    fx, fy = axle_forces(0.05, 0.6 * f_max, fz, car)
-    _, fy0 = axle_forces(0.05, 0.0, fz, car)
+    f_max = mu_of_load(fz / 2, car.tyre_r) * fz
+    fx, fy = axle_forces(0.05, 0.6 * f_max, fz, car.tyre_r)
+    _, fy0 = axle_forces(0.05, 0.0, fz, car.tyre_r)
     assert fx == pytest.approx(0.6 * f_max) and fy == pytest.approx(0.8 * fy0)
-    fx, fy = axle_forces(0.05, 5 * f_max, fz, car)
+    fx, fy = axle_forces(0.05, 5 * f_max, fz, car.tyre_r)
     assert fx == pytest.approx(f_max) and fy == pytest.approx(0.0, abs=1e-6)
 
 
