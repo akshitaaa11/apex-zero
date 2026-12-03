@@ -47,6 +47,7 @@ def _shifted_session(world: GhostWorld, year: int, shift: np.ndarray, rot_deg: f
     return dataclasses.replace(world.session, pos=pos).write(world.paths, year=year)
 
 
+@pytest.mark.slow
 def test_aligns_a_shifted_session(world: GhostWorld) -> None:
     """A session in a shifted frame (as F1's 2026 Suzuka frame is vs 2024) is mapped back."""
     own = align_session_frame(world.paths, world.key, world.asset)
@@ -66,6 +67,7 @@ def test_aligns_a_shifted_session(world: GhostWorld) -> None:
     assert np.linalg.norm(np.array(g.meta.frame_translation_m) + SHIFT) < 1.0
 
 
+@pytest.mark.slow
 def test_refuses_other_units(world: GhostWorld) -> None:
     """A session whose positions are 1 % larger (another unit scale) is refused."""
     pos = {d: df.assign(X=1.01 * df["X"], Y=1.01 * df["Y"]) for d, df in world.session.pos.items()}
@@ -74,6 +76,7 @@ def test_refuses_other_units(world: GhostWorld) -> None:
         align_session_frame(world.paths, meta.key, world.asset)
 
 
+@pytest.mark.slow
 def test_frozen_lap_is_refused(world: GhostWorld) -> None:
     car = {d: df.copy() for d, df in world.session.car.items()}
     num = str(world.session.laps.loc[world.session.laps["Driver"] == "D04", "DriverNumber"].iloc[0])

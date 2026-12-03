@@ -1,6 +1,7 @@
 """Calibrate a car to a real lap: fit three scales on the min-curvature line (P5.3).
 
-``mu_scale`` (``mu0``), ``cl_a_scale`` and ``p_max_scale`` (``p_max``) are fitted so that the
+``mu_scale`` (``mu0_f`` and ``mu0_r``), ``cl_a_scale`` and ``p_max_scale`` (``p_max``) are fitted
+so that the
 QSS lap on the P5.2 min-curvature line matches the target ghost's **lap time and speed trace**
 (speed and time only: the ghost has no line, ADR 0003). The speed trace is compared on the
 reference line's ``s`` every ``SPEED_STEP_M``.
@@ -52,6 +53,7 @@ __all__ = [
     "apply_scales",
     "calibrate",
     "scale_bounds",
+    "segment_breakdown",
     "write_calibrated_config",
 ]
 
@@ -63,7 +65,7 @@ TIME_SCALE: float = 0.002
 SPEED_SCALE: float = SPEED_RMS_TOL_KPH / 3.6 / 3.0
 SPEED_STEP_M: float = 5.0
 #: Fitted CarParams fields, in the order of the scales.
-SCALED: tuple[str, ...] = ("mu0", "cl_a", "p_max")
+SCALED: tuple[str, ...] = ("mu0_f", "mu0_r", "cl_a", "p_max")
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,7 @@ class Calibration:
 def scale_bounds(p: CarParams) -> list[tuple[float, float]]:
     """Bounds of each scale so the fitted value stays inside the config range."""
     out = []
-    for group in (("mu0",), ("cl_a", "cd_a"), ("p_max",)):
+    for group in (("mu0_f", "mu0_r"), ("cl_a", "cd_a"), ("p_max",)):
         lo_s, hi_s = 0.0, np.inf
         for name in group:
             v = getattr(p, name)
@@ -115,10 +117,13 @@ def scale_bounds(p: CarParams) -> list[tuple[float, float]]:
 
 
 def apply_scales(p: CarParams, scales: FloatArray) -> CarParams:
-    """``p`` with ``mu0``, ``cl_a`` (and ``cl_a_straight``) and ``p_max`` scaled."""
+    """``p`` with both axles' ``mu0``, the aero level (``cl_a``, ``cd_a`` and the straight-mode
+    pair) and ``p_max`` scaled; ``p_ers`` (regulated MGU-K power) is kept, so the power scale
+    effectively fits the combustion share."""
     mu_s, cl_s, pw_s = (float(x) for x in scales)
     changes = {
-        "mu0": p.mu0 * mu_s,
+        "mu0_f": p.mu0_f * mu_s,
+        "mu0_r": p.mu0_r * mu_s,
         "cl_a": p.cl_a * cl_s,
         "cd_a": p.cd_a * cl_s,
         "p_max": p.p_max * pw_s,
@@ -207,6 +212,71 @@ def calibrate(
         failures=failures,
         report=report,
     )
+
+
+def segment_breakdown(
+    s_ref: FloatArray,
+    v_target: FloatArray,
+    v_qss: FloatArray,
+    kappa_ref: FloatArray,
+    kappa_min: float = 1.0 / 400.0,
+    merge_gap_m: float = 50.0,
+    min_len_m: float = 30.0,
+) -> list[dict[str, float | str]]:
+    """Where the speed-trace error is: corners (``|kappa| > kappa_min``, merged across gaps
+    shorter than ``merge_gap_m``) and the straights between them.
+
+    Args:
+        s_ref: ``(M,)`` uniform reference-line positions [m] (from 0, periodic).
+        v_target: ``(M,)`` target (ghost) speed [m/s].
+        v_qss: ``(M,)`` QSS speed at the same positions [m/s].
+        kappa_ref: ``(M,)`` reference-line curvature [1/m].
+
+    Returns:
+        One dict per segment, in order of ``s``: ``kind``, ``s0``, ``s1`` [m], ghost and QSS
+        minimum speed and the mean and RMS error (QSS - ghost) [km/h], ``share`` of the lap's
+        squared error, and ``dt_s`` (QSS time - ghost time over the segment) [s].
+    """
+    m = len(s_ref)
+    ds = float(s_ref[1] - s_ref[0])
+    corner = np.abs(kappa_ref) > kappa_min
+    gap = int(round(merge_gap_m / ds))
+    c = corner.copy()
+    run = 0
+    for i in range(2 * m):  # close short gaps (periodic)
+        j = i % m
+        if corner[j]:
+            if 0 < run <= gap:
+                for k in range(1, run + 1):
+                    c[(j - k) % m] = True
+            run = 0
+        else:
+            run += 1
+    # segment boundaries where the corner flag changes
+    starts = [i for i in range(m) if c[i] != c[i - 1]] or [0]
+    err = v_qss - v_target
+    total = float(np.sum(err**2)) or 1.0
+    out: list[dict[str, float | str]] = []
+    for a, b in zip(starts, starts[1:] + [starts[0] + m], strict=True):
+        idx = np.arange(a, b) % m
+        if len(idx) * ds < min_len_m and len(starts) > 1:
+            continue
+        e = err[idx]
+        dt = float(np.sum(ds / v_qss[idx]) - np.sum(ds / v_target[idx]))
+        out.append(
+            {
+                "kind": "corner" if c[idx[0]] else "straight",
+                "s0": float(s_ref[idx[0]]),
+                "s1": float(s_ref[idx[-1]] + ds),
+                "v_min_ghost_kph": float(v_target[idx].min() * 3.6),
+                "v_min_qss_kph": float(v_qss[idx].min() * 3.6),
+                "mean_err_kph": float(e.mean() * 3.6),
+                "rms_err_kph": float(np.sqrt(np.mean(e**2)) * 3.6),
+                "share": float(np.sum(e**2) / total),
+                "dt_s": dt,
+            }
+        )
+    return sorted(out, key=lambda d: float(d["s0"]))
 
 
 def _sha256(path: Path) -> str:

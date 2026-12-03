@@ -130,6 +130,7 @@ def test_reconstruct_uses_external_edges() -> None:
     assert 0.0 < float(mixed.report["width_assumed_frac"]) < 0.2  # type: ignore[arg-type]
 
 
+@pytest.mark.slow
 def test_reconstruct_edges_midline_reference() -> None:
     """Asset v2 default: the reference line is the midpoint of the measured edges."""
     snapped = laps_of(

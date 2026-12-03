@@ -83,9 +83,13 @@ class QssLine:
 
     @classmethod
     def from_offsets(
-        cls, asset: TrackAsset, s_opt: FloatArray, n_opt: FloatArray, ell_kappa_m: float = 10.0
+        cls, asset: TrackAsset, s_opt: FloatArray, n_opt: FloatArray, ell_kappa_m: float = 5.0
     ) -> QssLine:
-        """The line ``n(s)`` (offsets on ``s_opt``) on the asset, resampled at 1 m."""
+        """The line ``n(s)`` (offsets on ``s_opt``) on the asset, resampled at 1 m.
+
+        ``ell_kappa_m``: curvature smoothing [m]; 5 m is the point spacing of the TUMFTM edges
+        behind the reference line (10 m flattened short chicanes by ~20 %).
+        """
         s_fine = np.asarray(asset.s, dtype=np.float64)
         n_fine = interp_periodic(s_opt, n_opt, s_fine, asset.length)
         nrm = asset.line.normals
