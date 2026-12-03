@@ -37,6 +37,22 @@ asset_sha256`). `report` holds the build's validation results, including `width_
 `bank_source` (ADR 0003). `track.glb` (glTF 2.0, y-up) sits next to them. `TrackAsset.load`
 refuses another version or a checksum mismatch.
 
+## Car config v3, asset build hash, asset report keys (2026-12-03)
+
+- **Car config schema v3** (`CAR_SCHEMA_VERSION = 3`): per-axle tyres replace `tyre_b`, `mu0`,
+  `fz0` with `tyre_b_f/_r`, `mu0_f/_r`, `fz0_f/_r` (`tyre_c`, `tyre_e`, `load_sensitivity`
+  shared); new `p_ers` (MGU-K share of `p_max`) and `e_ers_lap` (deployable energy per lap), used
+  by the QSS's ERS model only. `CarParams` exposes `tyre_f` / `tyre_r` (`TyreAxle`), which the
+  `sim.tyre` functions now take instead of the whole car. Aero balance re-derived (0.455; 2026
+  0.46). v2 files are refused; migrate by renaming the tyre keys (rear `fz0` scaled by the
+  tread-width ratio) and adding the ERS keys.
+- **Asset build hash**: now includes the sha256 of the reconstruction modules' source
+  (`reconstruct.code_versions()`), so any reconstruction code change gives a new hash and ghosts
+  extracted on an older build are detectably stale (re-extract them). `ASSET_VERSION` unchanged.
+- **Asset report**: `fastest_laps_inside_frac` now applies the P7.4 limit (edge +
+  `track_limit_half_car_m` = 1.0 m); the strict value is `fastest_laps_inside_strict_frac`.
+- **Track configs** (Suzuka, Monza): `smoothing.kappa` 10 -> 5 m (the TUMFTM point spacing).
+
 ## Car config v2, track config DRS, CAR contract, Ghost v3 fields (2026-12-02)
 
 - **Car config schema v2** (`CAR_SCHEMA_VERSION = 2`): `drs: bool` and the parameter

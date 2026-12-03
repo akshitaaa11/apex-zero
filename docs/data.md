@@ -203,21 +203,48 @@ mapped to `s` through the projected positions, 10 m bins open in >= 50 % of samp
   4th gear, brake on). 2024 Suzuka Q has no such lap. Ghost extraction refuses frozen laps;
   the fastest intact lap is PIA's lap 16, 89.132 s.
 
-## Calibration at Suzuka (Phase 5, 2026-12-02)
+## Calibration at Suzuka (Phase 5, 2026-12-03)
 
-QSS on the min-curvature line (edges kept, margin 0), three scales (`mu`, aero level =
-`cl_a` and `cd_a` together, `p_max`):
+QSS on the min-curvature line, three scales (`mu`, aero level = `cl_a` and `cd_a`, `p_max`),
+after per-axle tyres, the QSS fixes found by the grip-envelope check and ERS deployment:
 
 | car | target | uncalibrated | fitted lap | lap error | speed RMS | scales (mu / aero / power) |
 |---|---|---|---|---|---|---|
-| f1_2024 | VER 88.197 s | 87.899 s | 88.212 s | +0.017 % | **12.67 km/h** | 1.034 / 1.241 / 0.857 (min) |
-| f1_2026 | PIA 89.132 s | 92.408 s | 89.189 s | +0.064 % | **19.55 km/h** | 1.069 / 1.324 (max) / 0.786 (min) |
+| f1_2024 | VER 88.197 s | 90.669 s | 88.206 s | +0.011 % | **12.92 km/h** (was 12.67) | 1.161 / 1.062 / 0.857 (min) |
+| f1_2026 | PIA 89.132 s | 96.581 s | 89.270 s | +0.155 % | **15.28 km/h** (was 19.55) | 1.182 (max) / 1.257 / 0.959 |
 
-Tolerance 8 km/h: not met. Diagnostics: with only `cl_a` scaled (drag fixed) 2024 reached
-17.3 km/h; with the scales unbounded 12.4 / 16.6 km/h. Largest residuals (2024): Esses
-(1.2 km) QSS 187 vs 235 km/h, T1/T2 apex 153 vs 172, Casio chicane QSS +50 km/h, Degner and
-hairpin approach +30-40 km/h in the braking zones. The QSS lap time is matched; the shape is
-not (see `docs/todo.md`).
+**Where the error is** (`segment_breakdown`, corners where |kappa| > 1/400 m^-1; full table in
+`configs/cars/calibrated/suzuka_<era>.calibration_report.json`). 2024, largest shares:
+
+| segment (s on the reference line) | v_min ghost / QSS | mean err (QSS - ghost) | share of squared error | time QSS - ghost |
+|---|---|---|---|---|
+| Esses, 1040-1620 m | 189 / 182 km/h | -11.1 km/h | 22.4 % | +0.49 s |
+| Casio chicane, 5300-5730 m | 90 / 107 km/h | +13.0 km/h | 21.6 % | -0.83 s |
+| hairpin to Spoon entry, 2715-3615 m | 74 / 85 km/h | +10.1 km/h | 21.2 % | -1.11 s |
+| Spoon, 3745-4080 m | 168 / 166 km/h | +8.2 km/h | 9.2 % | -0.13 s |
+| main straight, 5730-620 m | 258 / 272 km/h | -3.4 km/h | 6.0 % | +0.07 s |
+| T1-T2, 620-905 m | 172 / 159 km/h | -7.2 km/h | 5.3 % | +0.22 s |
+| Degner 2, 2405-2460 m | 140 / 114 km/h | -24.7 km/h | 3.6 % | +0.27 s |
+
+The QSS is too fast in the slow corners (hairpin, chicane) and too slow in the medium- and
+high-speed ones (Esses, T1-T2, Degner): the model's grip rises with speed less steeply than the
+car's. The scales cannot change that shape: `mu` went up 16 %, more downforce costs drag (aero
+level) and power is at its minimum. 2026: main straight QSS +14.5 km/h (energy deployment),
+hairpin-to-Spoon and Esses as in 2024, Degner 2 QSS -38 km/h.
+
+**Noise floor from real laps.** The speed-trace RMS between the 2024 pole lap and each of the
+other top-10 laps (same 5 m grid): 3.71-5.44 km/h, median 4.23 km/h (PER, +0.066 s: 3.86 km/h).
+2026 (only two other intact laps): 6.48 and 8.27 km/h.
+
+**Proposed limit (NOT applied; needs approval).** Speed RMS <= 2 x the median speed-trace RMS
+between the target lap and the session's other top-10 laps: a calibrated car should match the
+target lap no worse than twice as far as near-equal real laps differ from it. Suzuka 2024: 2 x
+4.23 = **8.5 km/h** (close to today's 8 km/h, which the evidence supports); Suzuka 2026: 2 x 7.4
+= 14.8 km/h from two laps only (weak; the frozen car data removed the rest). Under it both
+calibrations still fail (12.92 > 8.5, 15.28 > 14.8): the evidence says the remaining error is
+in the model (speed dependence of grip, deployment), not in the tolerance. Next step it points
+to: fit `load_sensitivity` as a fourth scale (it sets the grip-vs-speed shape), a scope change to
+P5.3 that needs approval.
 
 ## Track edges: TUMFTM racetrack-database
 
